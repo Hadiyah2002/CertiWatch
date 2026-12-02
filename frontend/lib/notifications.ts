@@ -83,18 +83,5 @@ export function timeAgo(isoString: string): string {
   return `${months}mo ago`;
 }
 
-/** "Expiring in 4 days" / "Expires tomorrow" / "Expired today" / "Expired 3 days ago".
- * An expiry date of today counts as expired, matching the backend. */
-export function daysLine(daysUntilExpiry: number): string {
-  if (daysUntilExpiry > 1) return `Expiring in ${daysUntilExpiry} days`;
-  if (daysUntilExpiry === 1) return 'Expiring tomorrow';
-  if (daysUntilExpiry === 0) return 'Expired today';
-  const ago = Math.abs(daysUntilExpiry);
-  return `Expired ${ago} day${ago === 1 ? '' : 's'} ago`;
-}
-
-/** 'YYYY-MM-DD' -> 'dd-mm-yyyy'. */
-export function formatDMY(isoDate: string): string {
-  const [y, m, d] = isoDate.split('-');
-  return `${d}-${m}-${y}`;
-}
+/** 'YYYY-MM-DD' -> 'dd/mm/yyyy' (re-exported from lib/dates). */
+export { formatDMY } from './dates';

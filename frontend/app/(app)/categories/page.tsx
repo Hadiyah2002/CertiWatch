@@ -3,8 +3,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FolderTree, Pencil, Plus, Trash2 } from 'lucide-react';
-import { apiFetch, ApiError } from '@/lib/api';
-import type { CertificateCategory, PaginatedResponse } from '@/lib/types';
+import { ApiError, apiFetch, apiFetchAll } from '@/lib/api';
+import type { CertificateCategory } from '@/lib/types';
 import Modal from '@/components/ui/Modal';
 
 export default function CategoriesPage() {
@@ -21,8 +21,8 @@ export default function CategoriesPage() {
 
   function load() {
     setLoading(true);
-    apiFetch<PaginatedResponse<CertificateCategory>>('/categories')
-      .then((res) => setCategories(res.results))
+    apiFetchAll<CertificateCategory>('/categories')
+      .then(setCategories)
       .catch(() => setError('Could not load categories.'))
       .finally(() => setLoading(false));
   }

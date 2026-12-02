@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
-import type { Certificate, CertificateCategory, PaginatedResponse } from '@/lib/types';
+import { apiFetch, apiFetchAll } from '@/lib/api';
+import type { Certificate, CertificateCategory } from '@/lib/types';
 import CertificateTable from '@/components/certificates/CertificateTable';
 
 export default function CategoryDetailPage() {
@@ -21,11 +21,11 @@ export default function CategoryDetailPage() {
     setError(null);
     Promise.all([
       apiFetch<CertificateCategory>(`/categories/${params.id}`),
-      apiFetch<PaginatedResponse<Certificate>>(`/certificates?category=${params.id}`),
+      apiFetchAll<Certificate>(`/certificates?category=${params.id}`),
     ])
       .then(([cat, certs]) => {
         setCategory(cat);
-        setCertificates(certs.results);
+        setCertificates(certs);
       })
       .catch(() => setError('Could not load this category.'))
       .finally(() => setLoading(false));

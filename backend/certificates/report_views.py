@@ -1,12 +1,14 @@
 import calendar
 
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.db.models.functions import ExtractMonth
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .alerts import format_dmy, status_label
 from .models import Branch, Certificate, CertificateCategory
+from .views import FreshStatusesMixin
 from .report_exports import build_pdf_response, build_xlsx_response
 from .serializers import CertificateSerializer
 
@@ -23,7 +25,7 @@ def _parse_int(value, field_name):
         return None, Response({'detail': f'{field_name} must be a whole number.'}, status=400)
 
 
-class ReportsSummaryView(APIView):
+class ReportsSummaryView(FreshStatusesMixin, APIView):
     """All-time totals — the 4 summary cards at the top of the Reports page."""
 
     def get(self, request):
@@ -51,9 +53,11 @@ class ReportsSummaryView(APIView):
         return Response(totals)
 
 
-class ReportsExpiredListView(APIView):
+class ReportsExpiredListView(FreshStatusesMixin, APIView):
     """
-    Certificates whose expiry_date falls within a given month/year.
+    Certificates that have EXPIRED (expiry date today or earlier) within a
+    given month/year. Certificates whose expiry date in that period is
+    still in the future are not listed: they have not expired yet.
     `year` is required; `month` is optional (omit it to see the whole
     year). This looks at each certificate's CURRENT expiry_date, so a
     certificate that already expired and was later renewed forward
@@ -74,7 +78,13 @@ class ReportsExpiredListView(APIView):
         if month is not None and not (1 <= month <= 12):
             return Response({'detail': 'month must be between 1 and 12.'}, status=400)
 
-        qs = Certificate.objects.filter(expiry_date__year=year).select_related('category', 'branch')
+        # Lifetime certificates have no expiry date, so never appear here.
+        # The expiry day itself counts as expired ("Expired Today").
+        qs = (
+            Certificate.objects.filter(expiry_date__year=year, expiry_date__lte=timezone.localdate())
+            .select_related('category', 'branch')
+            .prefetch_related('reminder_logs')
+        )
         if month:
             qs = qs.filter(expiry_date__month=month)
         qs = qs.order_by('expiry_date')
@@ -85,10 +95,10 @@ class ReportsExpiredListView(APIView):
         if fmt in ('xlsx', 'pdf'):
             headers = ['Name', 'Reference #', 'Category', 'Branch', 'Expiry Date', 'Status']
             rows = [
-                [c.name, c.reference_number, c.category.name, c.branch.name, str(c.expiry_date), c.get_status_display()]
+                [c.name, c.reference_number, c.category.name, c.branch.name, format_dmy(c.expiry_date), status_label(c)]
                 for c in qs
             ]
-            title = f'Certificates Expiring — {period_label}'
+            title = f'Certificates Expired — {period_label}'
             if fmt == 'xlsx':
                 return build_xlsx_response(f'expired-{year}{f"-{month:02d}" if month else ""}.xlsx', 'Expired', headers, rows)
             return build_pdf_response(f'expired-{year}{f"-{month:02d}" if month else ""}.pdf', title, headers, rows)
@@ -97,7 +107,7 @@ class ReportsExpiredListView(APIView):
         return Response({'period': period_label, 'count': qs.count(), 'certificates': serializer.data})
 
 
-class ReportsExpiringByMonthView(APIView):
+class ReportsExpiringByMonthView(FreshStatusesMixin, APIView):
     """12-month breakdown of expiry_date counts for a given year, for the bar chart."""
 
     def get(self, request):
@@ -128,7 +138,7 @@ class ReportsExpiringByMonthView(APIView):
         return Response({'year': year, 'months': months})
 
 
-class ReportsByBranchView(APIView):
+class ReportsByBranchView(FreshStatusesMixin, APIView):
     """Certificate count and status breakdown per branch."""
 
     def get(self, request):
@@ -158,7 +168,7 @@ class ReportsByBranchView(APIView):
         return Response(data)
 
 
-class ReportsByCategoryView(APIView):
+class ReportsByCategoryView(FreshStatusesMixin, APIView):
     """Certificate count and status breakdown per category."""
 
     def get(self, request):
@@ -186,3 +196,28 @@ class ReportsByCategoryView(APIView):
             return build_pdf_response('by-category.pdf', 'Certificates by Category', headers, rows)
 
         return Response(data)
+
+
+class ReportsAllCertificatesView(FreshStatusesMixin, APIView):
+    """Every certificate (lifetime last). ?export=xlsx|pdf downloads it;
+    lifetime certificates show "Lifetime" as their expiry date."""
+
+    def get(self, request):
+        qs = (
+            Certificate.objects.select_related('category', 'branch')
+            .prefetch_related('reminder_logs')
+            .order_by(F('expiry_date').asc(nulls_last=True), 'name')
+        )
+        fmt = request.query_params.get('export')
+        if fmt in ('xlsx', 'pdf'):
+            headers = ['Name', 'Reference #', 'Category', 'Branch', 'Issue Date', 'Expiry Date', 'Status']
+            rows = [
+                [c.name, c.reference_number, c.category.name, c.branch.name,
+                 format_dmy(c.issue_date), format_dmy(c.expiry_date), status_label(c)]
+                for c in qs
+            ]
+            if fmt == 'xlsx':
+                return build_xlsx_response('all-certificates.xlsx', 'Certificates', headers, rows)
+            return build_pdf_response('all-certificates.pdf', 'All Certificates', headers, rows)
+        serializer = CertificateSerializer(qs, many=True, context={'request': request})
+        return Response({'count': len(serializer.data), 'certificates': serializer.data})

@@ -26,3 +26,8 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.name or self.email
+
+    def save(self, *args, **kwargs):
+        # Emails are stored trimmed and lowercase; login is case-insensitive.
+        self.email = (self.email or '').strip().lower()
+        super().save(*args, **kwargs)

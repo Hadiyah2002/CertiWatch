@@ -12,6 +12,8 @@
  * that first unsafe request.
  */
 
+import type { PaginatedResponse } from './types';
+
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function getCookie(name: string): string | null {
@@ -83,6 +85,14 @@ export async function apiFetch<T = unknown>(path: string, options: RequestInit =
     let message: string;
     if (isJson && (data as any)?.detail) {
       message = (data as any).detail;
+    } else if (isJson && data && typeof data === 'object') {
+      // DRF field errors, e.g. {"attached_file": ["This file is not a valid PDF document."]}
+      const messages = Object.values(data as Record<string, unknown>)
+        .flat()
+        .filter((m): m is string => typeof m === 'string');
+      message = messages.length
+        ? messages.join(' ')
+        : `Request failed (${response.status}): ${JSON.stringify(data).slice(0, 300)}`;
     } else if (isJson) {
       message = `Request failed (${response.status}): ${JSON.stringify(data).slice(0, 300)}`;
     } else {
@@ -93,6 +103,34 @@ export async function apiFetch<T = unknown>(path: string, options: RequestInit =
   }
 
   return data as T;
+}
+
+/**
+ * DRF's `next` is an absolute URL (e.g. http://localhost:8000/api/certificates?page=2).
+ * Turn it into the path apiFetch expects ("/certificates?page=2") so the
+ * request still goes through the Next.js proxy with the session cookie.
+ */
+function nextPagePath(nextUrl: string): string {
+  const url = new URL(nextUrl, typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
+  const pathname = url.pathname.startsWith('/api/') ? url.pathname.slice('/api'.length) : url.pathname;
+  return `${pathname}${url.search}`;
+}
+
+/**
+ * Fetches every page of a paginated DRF list endpoint (following `next`
+ * until it is null) and returns all results as one array.
+ */
+export async function apiFetchAll<T>(path: string): Promise<T[]> {
+  const results: T[] = [];
+  const seen = new Set<string>();
+  let nextPath: string | null = path;
+  while (nextPath && !seen.has(nextPath)) {
+    seen.add(nextPath);
+    const page: PaginatedResponse<T> = await apiFetch<PaginatedResponse<T>>(nextPath);
+    results.push(...page.results);
+    nextPath = page.next ? nextPagePath(page.next) : null;
+  }
+  return results;
 }
 
 /**

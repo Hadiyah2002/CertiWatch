@@ -30,10 +30,11 @@ interface DateFieldProps {
   value: string; // ISO yyyy-mm-dd, or '' for empty
   onChange: (isoDate: string) => void;
   required?: boolean;
+  disabled?: boolean;
   id?: string;
 }
 
-export default function DateField({ value, onChange, required, id }: DateFieldProps) {
+export default function DateField({ value, onChange, required, disabled, id }: DateFieldProps) {
   return (
     <DatePicker
       id={id}
@@ -42,8 +43,9 @@ export default function DateField({ value, onChange, required, id }: DateFieldPr
       dateFormat="dd/MM/yyyy"
       placeholderText="dd/mm/yyyy"
       required={required}
+      disabled={disabled}
       autoComplete="off"
-      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
       wrapperClassName="block w-full"
       showPopperArrow={false}
       popperProps={{ strategy: 'fixed' }}

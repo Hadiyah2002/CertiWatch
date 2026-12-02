@@ -4,7 +4,6 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from accounts.models import User
 from certificates.models import (
     Branch,
     Certificate,
@@ -14,33 +13,30 @@ from certificates.models import (
 
 
 class Command(BaseCommand):
-    help = 'Seed the database with branches, categories, users, certificates, and alert recipients for local development.'
+    help = (
+        'Seed alert recipients. With --demo, also add demo branches, categories and '
+        'certificates for local testing. Never creates users or passwords: use '
+        '`python manage.py create_admin` for that.'
+    )
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--demo',
+            action='store_true',
+            help='Also create demo branches, categories and certificates (local testing only).',
+        )
 
     @transaction.atomic
     def handle(self, *args, **options):
         today = timezone.localdate()
+        if options['demo']:
+            self._seed_demo(today)
+        self._seed_recipients()
+        self.stdout.write(self.style.SUCCESS(
+            'Seed complete. Create a login with: python manage.py create_admin'
+        ))
 
-        # --- Users -----------------------------------------------------
-        # Login is restricted to exactly these two accounts. There is no
-        # public registration endpoint anywhere in this app — the only
-        # way to add another account is directly via Django admin or the
-        # ORM, both of which require existing trusted access.
-        users_data = [
-            {'email': 'info@arkichem.com', 'name': 'Faisal Alhayan', 'password': 'ChangeMe123!', 'is_staff': True, 'is_superuser': True},
-            {'email': 'abdullahalzeer35@gmail.com', 'name': 'Abdullah Fahad Zeer', 'password': 'ChangeMe123!', 'is_staff': True, 'is_superuser': True},
-        ]
-        users = {}
-        for data in users_data:
-            data = dict(data)
-            email = data.pop('email')
-            password = data.pop('password')
-            user, created = User.objects.get_or_create(email=email, defaults=data)
-            if created:
-                user.set_password(password)
-                user.save()
-            users[email] = user
-        self.stdout.write(self.style.SUCCESS(f'Users ready ({len(users)}).'))
-
+    def _seed_demo(self, today):
         # --- Branches ----------------------------------------------------
         # PLACEHOLDER LOCATIONS: names are real, location strings are
         # reasonable stand-ins — refine via the Branches section as needed.
@@ -132,6 +128,7 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(f'Certificates ready ({created_count} created, {len(certs_data) - created_count} already existed).'))
 
+    def _seed_recipients(self):
         # --- Alert Recipients --------------------------------------------
         # These replace per-certificate responsible_user targeting: every
         # active recipient here gets every reminder, managed entirely from
@@ -143,8 +140,3 @@ class Command(BaseCommand):
         for data in email_recipients_data:
             EmailRecipient.objects.get_or_create(email=data['email'], defaults=data)
         self.stdout.write(self.style.SUCCESS(f'Email recipients ready ({len(email_recipients_data)}).'))
-
-        self.stdout.write(self.style.SUCCESS(
-            'Seed complete. Login with info@arkichem.com or abdullahalzeer35@gmail.com, '
-            'password ChangeMe123! (change this immediately).'
-        ))

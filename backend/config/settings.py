@@ -42,12 +42,38 @@ def env_bool(name, default):
 # Core
 # ---------------------------------------------------------------------------
 
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-insecure-key')
-DEBUG = env_bool('DJANGO_DEBUG', True)
+def env_list(name, default):
+    """Comma-separated env var -> list of non-empty, trimmed strings."""
+    return [item.strip() for item in os.environ.get(name, default).split(',') if item.strip()]
 
-ALLOWED_HOSTS = [
-    h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()
-]
+
+DEV_SECRET_KEY = 'dev-only-insecure-key'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip() or DEV_SECRET_KEY
+# Safe default: production mode unless .env explicitly says DJANGO_DEBUG=True.
+DEBUG = env_bool('DJANGO_DEBUG', False)
+
+if not DEBUG and SECRET_KEY == DEV_SECRET_KEY:
+    raise ImproperlyConfigured(
+        'DJANGO_SECRET_KEY is missing (or still the development default) while DJANGO_DEBUG is False. '
+        'Set a long random DJANGO_SECRET_KEY in backend/.env '
+        '(deploy/windows/generate-env.ps1 creates one), or set DJANGO_DEBUG=True for local development.'
+    )
+
+# The whole system runs on one PC and is only used from that PC's browser.
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
+
+# ---------------------------------------------------------------------------
+# Data folder (uploaded documents, logs, backups, cache)
+# Dev default: backend/data. On the client PC: C:\CertiWatchData.
+# ---------------------------------------------------------------------------
+
+DATA_DIR = Path(os.environ.get('CERTIWATCH_DATA_DIR', '').strip() or (BASE_DIR / 'data'))
+MEDIA_ROOT = DATA_DIR / 'media'
+LOG_DIR = DATA_DIR / 'logs'
+BACKUP_DIR = DATA_DIR / 'backups'
+CACHE_DIR = DATA_DIR / 'cache'
+for _folder in (MEDIA_ROOT, LOG_DIR, BACKUP_DIR, CACHE_DIR):
+    _folder.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
 # Applications
@@ -70,6 +96,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Serves Django admin's static files (STATIC_ROOT) under waitress.
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -141,7 +169,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # ---------------------------------------------------------------------------
 
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = 'UTC'
+# All business dates ("today", days left, reminder due dates) are computed in
+# this zone via django.utils.timezone.localdate().
+TIME_ZONE = os.environ.get('DJANGO_TIME_ZONE', 'Asia/Riyadh')
 USE_I18N = True
 USE_TZ = True
 
@@ -150,27 +180,101 @@ USE_TZ = True
 # ---------------------------------------------------------------------------
 
 STATIC_URL = 'static/'
+# Filled by `manage.py collectstatic` (Django admin CSS/JS), served by WhiteNoise.
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
+}
 
+# Uploaded documents live in MEDIA_ROOT (see DATA_DIR above). They are NOT
+# served at a public /media/ URL: only through the logged-in-only
+# /api/certificates/{id}/document and /api/renewals/{id}/document endpoints.
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+
+# Largest accepted document upload, in MB.
+CERTIWATCH_MAX_UPLOAD_MB = int(os.environ.get('CERTIWATCH_MAX_UPLOAD_MB', '10'))
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # ---------------------------------------------------------------------------
 # CORS / CSRF
-# In production this app is expected to sit behind the client's own reverse
-# proxy on the same domain as the frontend, so cross-site cookie issues
-# should not come up. These settings keep local dev (Next.js on :3000,
-# Django on :8000) working with cookie-based session auth.
+# The browser talks to the Next.js site (localhost:3000), which proxies
+# /api/* to Django on 127.0.0.1:8000, so requests are same-origin. These
+# lists only need the site's own origins.
 # ---------------------------------------------------------------------------
 
-FRONTEND_ORIGIN = os.environ.get('FRONTEND_ORIGIN', 'http://localhost:3000')
+FRONTEND_ORIGINS = env_list(
+    'FRONTEND_ORIGINS',
+    os.environ.get('FRONTEND_ORIGIN', '').strip() or 'http://localhost:3000,http://127.0.0.1:3000',
+)
+FRONTEND_ORIGIN = FRONTEND_ORIGINS[0]
 
-CORS_ALLOWED_ORIGINS = [FRONTEND_ORIGIN]
+CORS_ALLOWED_ORIGINS = FRONTEND_ORIGINS
 CORS_ALLOW_CREDENTIALS = True
 
-CSRF_TRUSTED_ORIGINS = [FRONTEND_ORIGIN]
+CSRF_TRUSTED_ORIGINS = FRONTEND_ORIGINS
+
+# ---------------------------------------------------------------------------
+# Cookies, sessions and browser security headers
+# ---------------------------------------------------------------------------
+
+# The site is plain http on localhost (it is never reachable from another
+# computer), so "Secure" cookies would never be sent by the browser and
+# login would break. Traffic never leaves this PC, so this is intentional.
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_AGE = int(os.environ.get('DJANGO_SESSION_HOURS', '12')) * 60 * 60
+X_FRAME_OPTIONS = 'SAMEORIGIN'
+SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# Login limit: after LOGIN_MAX_ATTEMPTS wrong passwords for the same email
+# within LOGIN_LOCKOUT_MINUTES, that email is locked for LOGIN_LOCKOUT_MINUTES.
+LOGIN_MAX_ATTEMPTS = int(os.environ.get('LOGIN_MAX_ATTEMPTS', '5'))
+LOGIN_LOCKOUT_MINUTES = int(os.environ.get('LOGIN_LOCKOUT_MINUTES', '15'))
+
+# File-based cache (login attempt counters, daily status refresh marker).
+# Shared by every waitress thread and by management commands; no database.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': str(CACHE_DIR),
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Logging: console + rotating file DATA_DIR/logs/app.log (5 MB x 5 files)
+# ---------------------------------------------------------------------------
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'standard': {'format': '%(asctime)s %(levelname)s [%(name)s] %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'standard'},
+        'file': {
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': str(LOG_DIR / 'app.log'),
+            'maxBytes': 5 * 1024 * 1024,
+            'backupCount': 5,
+            'encoding': 'utf-8',
+            'formatter': 'standard',
+            'delay': True,
+        },
+    },
+    'root': {'handlers': ['console', 'file'], 'level': 'WARNING'},
+    'loggers': {
+        'django': {'handlers': ['console', 'file'], 'level': 'WARNING', 'propagate': False},
+        # App events (logins, lockouts, users, uploads, reminder summaries):
+        # file only, so command output (e.g. reminders.log) isn't duplicated.
+        'certiwatch': {'handlers': ['file'], 'level': 'INFO', 'propagate': False},
+    },
+}
 
 # ---------------------------------------------------------------------------
 # Django REST Framework
@@ -219,5 +323,5 @@ DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'no
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 # Public address of the frontend, used for the "View certificate" link in
-# alert emails. Defaults to the frontend origin used for CORS above.
+# alert emails. Defaults to the first frontend origin above.
 FRONTEND_BASE_URL = os.environ.get('FRONTEND_BASE_URL', FRONTEND_ORIGIN).strip().rstrip('/')

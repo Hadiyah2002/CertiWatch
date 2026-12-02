@@ -39,7 +39,7 @@ class RenewalRecordAdmin(admin.ModelAdmin):
 
 @admin.register(ReminderLog)
 class ReminderLogAdmin(admin.ModelAdmin):
-    list_display = ['certificate', 'channel', 'last_sent_at']
+    list_display = ['certificate', 'channel', 'alerted_status', 'last_sent_at']
     list_filter = ['channel', 'last_sent_at']
     autocomplete_fields = ['certificate']
 

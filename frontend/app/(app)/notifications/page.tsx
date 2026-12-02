@@ -8,7 +8,6 @@ import { AlertTriangle, BellOff, BellRing, CheckCheck, Clock, ExternalLink, Load
 import { apiFetch } from '@/lib/api';
 import {
   NOTIFICATIONS_CHANGED_EVENT,
-  daysLine,
   formatDMY,
   markAllNotificationsRead,
   markNotificationRead,
@@ -78,7 +77,7 @@ function NotificationCard({
 }) {
   const cert = notification.certificate;
   const unread = !notification.is_read;
-  const overdue = cert.days_until_expiry <= 0;
+  const overdue = (cert.days_until_expiry ?? 1) <= 0;
 
   return (
     <div
@@ -88,7 +87,7 @@ function NotificationCard({
       onKeyDown={(e) => {
         if (e.key === 'Enter') onOpen(notification);
       }}
-      aria-label={`${cert.name}: ${daysLine(cert.days_until_expiry)}${unread ? ' (unread)' : ''}`}
+      aria-label={`${cert.name}: ${cert.status_text}${unread ? ' (unread)' : ''}`}
       className={clsx(
         'cursor-pointer rounded-lg border p-4 shadow-sm transition-shadow hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand sm:p-5',
         unread ? 'border-brand/20 bg-brand/5' : 'border-gray-200 bg-white'
@@ -112,7 +111,7 @@ function NotificationCard({
               overdue ? 'text-status-expired' : 'text-status-expiring'
             )}
           >
-            {daysLine(cert.days_until_expiry)}
+            {cert.status_text}
           </p>
 
           <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
@@ -132,7 +131,7 @@ function NotificationCard({
 
           <div className="mt-4 flex flex-wrap gap-2">
             <Link
-              href={`/certificates/${cert.id}`}
+              href={`/certificates/${cert.id}?from=notifications`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (unread) onMarkRead(notification);
@@ -275,7 +274,7 @@ export default function NotificationsPage() {
         // Opening the certificate matters more than the read flag.
       });
     }
-    router.push(`/certificates/${notification.certificate.id}`);
+    router.push(`/certificates/${notification.certificate.id}?from=notifications`);
   }
 
   async function handleMarkAll() {

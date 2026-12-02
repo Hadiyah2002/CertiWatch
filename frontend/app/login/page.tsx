@@ -13,10 +13,16 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    // Already logged in (e.g. opened from the desktop shortcut): go straight in.
+    apiFetch('/auth/me')
+      .then(() => router.replace('/dashboard'))
+      .catch(() => {
+        // Not logged in: stay on the login form.
+      });
     ensureCsrfCookie().catch(() => {
       // Non-fatal: the login POST will still surface a clear error if CSRF fails.
     });
-  }, []);
+  }, [router]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

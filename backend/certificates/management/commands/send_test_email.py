@@ -4,7 +4,7 @@ from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
 from django.core.management.base import BaseCommand, CommandError
 
-from certificates.management.commands.check_reminders import SEND_ERRORS, make_message_id
+from certificates.emails import SEND_ERRORS, make_message_id
 
 
 class Command(BaseCommand):

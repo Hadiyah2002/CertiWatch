@@ -12,6 +12,9 @@ router.register('email-recipients', views.EmailRecipientViewSet, basename='email
 router.register('notifications', views.NotificationViewSet, basename='notification')
 
 urlpatterns = [
+    path('health', views.HealthView.as_view(), name='health'),
+    path('system-status', views.SystemStatusView.as_view(), name='system-status'),
+    path('reports/certificates', report_views.ReportsAllCertificatesView.as_view(), name='reports-certificates'),
     path('search', views.GlobalSearchView.as_view(), name='global-search'),
     path('dashboard/stats', views.DashboardStatsView.as_view(), name='dashboard-stats'),
     path('reports/summary', report_views.ReportsSummaryView.as_view(), name='reports-summary'),

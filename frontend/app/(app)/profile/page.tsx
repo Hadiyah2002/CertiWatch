@@ -211,6 +211,8 @@ export default function ProfilePage() {
               <label className="block text-sm font-medium text-gray-700">Current Password</label>
               <input
                 type="password"
+                name="current-password"
+                autoComplete="current-password"
                 required
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -221,6 +223,8 @@ export default function ProfilePage() {
               <label className="block text-sm font-medium text-gray-700">New Password</label>
               <input
                 type="password"
+                name="new-password"
+                autoComplete="new-password"
                 required
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -231,6 +235,8 @@ export default function ProfilePage() {
               <label className="block text-sm font-medium text-gray-700">Confirm New Password</label>
               <input
                 type="password"
+                name="confirm-new-password"
+                autoComplete="new-password"
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

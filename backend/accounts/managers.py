@@ -9,10 +9,18 @@ class UserManager(BaseUserManager):
     def _create_user(self, email, password, **extra_fields):
         if not email:
             raise ValueError('Users must have an email address')
-        email = self.normalize_email(email)
+        email = self.normalize_email(email).strip().lower()
         user = self.model(email=email, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
+        return user
+
+    def get_by_natural_key(self, username):
+        """Case-insensitive email lookup, used by Django's login backend
+        (API login and Django admin)."""
+        user = self.filter(email__iexact=(username or '').strip()).order_by('id').first()
+        if user is None:
+            raise self.model.DoesNotExist
         return user
 
     def create_user(self, email, password=None, **extra_fields):

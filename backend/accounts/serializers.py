@@ -4,22 +4,43 @@ from rest_framework import serializers
 from .models import User
 
 
+def clean_unique_email(value, instance=None):
+    """Trim + lowercase, and reject an email already used by another user
+    (case-insensitive)."""
+    email = (value or '').strip().lower()
+    existing = User.objects.filter(email__iexact=email)
+    if instance is not None:
+        existing = existing.exclude(pk=instance.pk)
+    if existing.exists():
+        raise serializers.ValidationError('A user with this email address already exists.')
+    return email
+
+
 class UserSerializer(serializers.ModelSerializer):
     """Lightweight representation used for the logged-in profile and for
     'renewed_by' on a RenewalRecord."""
+
+    email = serializers.EmailField(max_length=254)
 
     class Meta:
         model = User
         fields = ['id', 'name', 'email', 'is_active', 'date_joined']
         read_only_fields = ['id', 'is_active', 'date_joined']
 
+    def validate_email(self, value):
+        return clean_unique_email(value, self.instance)
+
 
 class UserCreateSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(max_length=254)
     password = serializers.CharField(write_only=True)
 
     class Meta:
         model = User
         fields = ['id', 'name', 'email', 'password']
+
+    def validate_email(self, value):
+        return clean_unique_email(value)
 
     def validate_password(self, value):
         password_validation.validate_password(value)

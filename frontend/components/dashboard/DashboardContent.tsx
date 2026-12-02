@@ -7,6 +7,7 @@ import type { DashboardStats } from '@/lib/types';
 import StatCard from './StatCard';
 import ExpiryBarChart from './ExpiryBarChart';
 import StatusDonutChart from './StatusDonutChart';
+import AlertSystemCard from './AlertSystemCard';
 
 export default function DashboardContent() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -30,6 +31,8 @@ export default function DashboardContent() {
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
       )}
+
+      <AlertSystemCard />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Total Certificates" value={stats?.totals.total ?? 0} color="neutral" icon={LayoutList} />

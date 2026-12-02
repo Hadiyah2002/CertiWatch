@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
-import type { Certificate, PaginatedResponse } from '@/lib/types';
+import { apiFetchAll } from '@/lib/api';
+import type { Certificate } from '@/lib/types';
 import CertificateTable from '@/components/certificates/CertificateTable';
+import ExportButtons from '@/components/reports/ExportButtons';
 
 export default function CertificatesPage() {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
@@ -13,8 +14,8 @@ export default function CertificatesPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch<PaginatedResponse<Certificate>>('/certificates')
-      .then((res) => setCertificates(res.results))
+    apiFetchAll<Certificate>('/certificates')
+      .then(setCertificates)
       .catch(() => setError('Could not load certificates.'))
       .finally(() => setLoading(false));
   }, []);
@@ -28,13 +29,17 @@ export default function CertificatesPage() {
             All government certificates and compliance documents across branches.
           </p>
         </div>
-        <Link
-          href="/certificates/new"
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-light sm:w-auto sm:py-2"
-        >
-          <Plus className="h-4 w-4" />
-          New Certificate
-        </Link>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          {/* Every certificate as Excel/PDF; lifetime ones show "Lifetime". */}
+          <ExportButtons path="/reports/certificates" filenamePrefix="all-certificates" />
+          <Link
+            href="/certificates/new"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-light sm:w-auto sm:py-2"
+          >
+            <Plus className="h-4 w-4" />
+            New Certificate
+          </Link>
+        </div>
       </div>
 
       {error && <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}

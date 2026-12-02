@@ -36,6 +36,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           'Branch: which branch or office the certificate belongs to.',
           'Description / Purpose (optional): any notes about it.',
           'Issue Date and Expiry Date: entered as dd/mm/yyyy. The expiry date must be after the issue date.',
+          'Lifetime: tick "This certificate never expires (Lifetime)" for a certificate with no expiry date. It always shows as Active and never sends alerts.',
           'Alert me before expiry (days): how many days before the expiry date you want to start being reminded, e.g. 30.',
           'Document (optional): upload a scan or copy of the certificate as a PDF, JPG, JPEG or PNG file.',
         ],
@@ -50,9 +51,11 @@ export const HELP_SECTIONS: HelpSection[] = [
       {
         list: [
           'On the day the window starts, the certificate\'s status changes to Expiring Soon and the first alert goes out.',
-          'Alerts repeat every 7 days for as long as the certificate stays in its window.',
-          'They keep going after the expiry date too, until the certificate is renewed.',
-          'Alerts are sent by email (to everyone on the Alert Recipients page) and as in-app notifications (the bell icon and the Notifications page).',
+          'Alerts repeat every 7 days on fixed days (for example 31/10, 07/11, 14/11...) for as long as the certificate stays in its window. The certificate page shows the next reminder date.',
+          'On the expiry date itself an "Expired Today" alert goes out, then every 7 days after that until the certificate is renewed.',
+          'Alert emails carry the certificate document as an attachment. If the computer was off on an alert day, that alert is sent once as soon as it is back on.',
+          'On the first day of each month, everyone on the Alert Recipients page also gets a Monthly Summary email, which confirms the alerts are working.',
+          'Alerts are sent by email (to everyone on the Alert Recipients page) and as in-app notifications on the Notifications page (open it from the sidebar; its badge shows how many are unread). Notifications are shared by everyone who logs in.',
         ],
       },
     ],
@@ -75,12 +78,12 @@ export const HELP_SECTIONS: HelpSection[] = [
     id: 'renewing',
     title: 'Renewing a certificate',
     body: [
-      'Open the certificate and click "Renew". Enter the new expiry date, confirm (or change) the alert days for the new cycle, and optionally upload the new document.',
+      'Open the certificate and click "Renew". Enter the new issue date (today by default) and the new expiry date, confirm (or change) the alert days for the new cycle, and optionally upload the new document. Without a new document, the current one stays attached.',
       {
         list: [
-          'The certificate\'s expiry date is updated and its status is worked out again straight away.',
+          'The certificate\'s issue and expiry dates are updated and its status is worked out again straight away.',
           'Alerts for the old expiry date stop, and a fresh alert cycle starts for the new date.',
-          'The previous expiry date and document are kept in the renewal history, so nothing is lost.',
+          'The previous expiry date and document are kept in the "Renewal history" card on the certificate page (with a "View previous document" link), so nothing is lost.',
         ],
       },
     ],
@@ -90,7 +93,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     title: 'Managing alert recipients and users',
     body: [
       'Alert Recipients: this is the list of people who get alert emails. Add a name and email address (any email address works, including Gmail), switch someone off temporarily with the toggle, or remove them. In-app notifications are shared by everyone who logs in, so they need no list.',
-      'Manage Users: this is where you give people access to CertiWatch. Add a name, email and temporary password, and deactivate someone to remove their access (you can reactivate them later). Everyone who can log in has the same access, and there is no public sign-up.',
+      'Manage Users: this is where you give people access to CertiWatch. Add a name, email and temporary password, and use "Delete user" to remove someone\'s access permanently (you can add the same email again later with a new password). You can\'t delete yourself or the last remaining user. Everyone who can log in has the same access, and there is no public sign-up.',
     ],
   },
   {

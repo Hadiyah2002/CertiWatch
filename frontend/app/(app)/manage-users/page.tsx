@@ -1,8 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { CheckCircle2, Plus, Trash2, UserCircle2 } from 'lucide-react';
-import clsx from 'clsx';
+import { Plus, Trash2, UserCircle2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import type { User } from '@/lib/types';
 
@@ -17,8 +16,7 @@ export default function ManageUsersPage() {
   const [password, setPassword] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [deactivatingId, setDeactivatingId] = useState<number | null>(null);
-  const [activatingId, setActivatingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   function load() {
     setLoading(true);
@@ -61,31 +59,21 @@ export default function ManageUsersPage() {
     }
   }
 
-  async function handleDeactivate(user: User) {
-    if (!confirm(`Deactivate ${user.name} (${user.email})? They won't be able to log in anymore.`)) return;
-    setDeactivatingId(user.id);
+  async function handleDelete(user: User) {
+    if (
+      !confirm(
+        `This permanently deletes ${user.name}. They can be added again later with their email and a new password.`
+      )
+    )
+      return;
+    setDeletingId(user.id);
     try {
       await apiFetch(`/auth/users/${user.id}`, { method: 'DELETE' });
       load();
     } catch (err) {
-      alert(err instanceof ApiError ? `Could not deactivate: ${err.message}` : 'Could not deactivate this user.');
+      alert(err instanceof ApiError ? `Could not delete: ${err.message}` : 'Could not delete this user.');
     } finally {
-      setDeactivatingId(null);
-    }
-  }
-
-  async function handleActivate(user: User) {
-    setActivatingId(user.id);
-    try {
-      await apiFetch(`/auth/users/${user.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ is_active: true }),
-      });
-      load();
-    } catch (err) {
-      alert(err instanceof ApiError ? `Could not activate: ${err.message}` : 'Could not activate this user.');
-    } finally {
-      setActivatingId(null);
+      setDeletingId(null);
     }
   }
 
@@ -94,7 +82,7 @@ export default function ManageUsersPage() {
       <div>
         <h1 className="text-xl font-semibold text-gray-900">Manage Users</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Anyone logged in can add or deactivate accounts here — there are no separate
+          Anyone logged in can add or delete accounts here — there are no separate
           permission levels. This is the only way a new person gets access to CertiWatch;
           there's no public sign-up.
         </p>
@@ -112,12 +100,7 @@ export default function ManageUsersPage() {
               return (
                 <div key={user.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
                   <div className="flex min-w-0 max-w-full items-center gap-3">
-                    <div
-                      className={clsx(
-                        'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white',
-                        user.is_active ? 'bg-brand' : 'bg-gray-300'
-                      )}
-                    >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">
                       {user.name
                         .split(' ')
                         .filter(Boolean)
@@ -133,38 +116,21 @@ export default function ManageUsersPage() {
                             You
                           </span>
                         )}
-                        {!user.is_active && (
-                          <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-status-expired">
-                            Deactivated
-                          </span>
-                        )}
                       </div>
                       <p className="truncate text-sm text-gray-500">{user.email}</p>
                     </div>
                   </div>
 
-                  {user.is_active && !isSelf && (
+                  {!isSelf && users.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => handleDeactivate(user)}
-                      disabled={deactivatingId === user.id}
-                      className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg p-2.5 text-gray-400 hover:bg-red-50 hover:text-status-expired disabled:opacity-50 md:p-1.5"
-                      aria-label={`Deactivate ${user.name}`}
+                      onClick={() => handleDelete(user)}
+                      disabled={deletingId === user.id}
+                      className="ml-auto flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-status-expired hover:bg-red-50 disabled:opacity-50 md:min-h-0"
+                      aria-label={`Delete user ${user.name}`}
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-
-                  {!user.is_active && !isSelf && (
-                    <button
-                      type="button"
-                      onClick={() => handleActivate(user)}
-                      disabled={activatingId === user.id}
-                      className="ml-auto flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-brand/30 bg-brand/5 px-3 py-1.5 text-xs font-medium text-brand hover:bg-brand/10 disabled:opacity-50 md:min-h-0"
-                      aria-label={`Activate ${user.name}`}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {activatingId === user.id ? 'Activating...' : 'Activate'}
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {deletingId === user.id ? 'Deleting...' : 'Delete user'}
                     </button>
                   )}
                 </div>
@@ -173,9 +139,17 @@ export default function ManageUsersPage() {
           </div>
         )}
 
-        <form onSubmit={handleAdd} className="flex flex-col gap-2 border-t border-gray-100 p-4 sm:flex-row sm:items-start">
+        {/* These fields create someone ELSE's account, so the browser must not
+            fill in the logged-in user's saved email/password here. */}
+        <form
+          onSubmit={handleAdd}
+          autoComplete="off"
+          className="flex flex-col gap-2 border-t border-gray-100 p-4 sm:flex-row sm:items-start"
+        >
           <input
             type="text"
+            name="new-user-name"
+            autoComplete="off"
             required
             placeholder="Name"
             value={name}
@@ -184,6 +158,8 @@ export default function ManageUsersPage() {
           />
           <input
             type="email"
+            name="new-user-email"
+            autoComplete="off"
             required
             placeholder="Email address"
             value={email}
@@ -192,6 +168,8 @@ export default function ManageUsersPage() {
           />
           <input
             type="password"
+            name="new-user-password"
+            autoComplete="new-password"
             required
             placeholder="Temporary password"
             value={password}

@@ -1,11 +1,18 @@
+import logging
+
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
+from django.db import transaction
 from django.middleware.csrf import get_token
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import login_limit
 from .models import User
 from .serializers import ChangePasswordSerializer, UserCreateSerializer, UserSerializer
+
+logger = logging.getLogger('certiwatch.auth')
+INVALID_LOGIN_MESSAGE = 'Invalid email or password.'
 
 
 class CSRFView(APIView):
@@ -39,15 +46,33 @@ class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        email = request.data.get('email', '')
-        password = request.data.get('password', '')
+        email = str(request.data.get('email', '') or '').strip().lower()
+        password = str(request.data.get('password', '') or '')
 
+        # Locked emails are refused without checking the password at all.
+        minutes = login_limit.minutes_locked(email)
+        if minutes:
+            logger.warning('Login refused for %s: locked (%s min left)', email, minutes)
+            return Response({'detail': login_limit.lockout_message(minutes)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+
+        # Case-insensitive email lookup (UserManager.get_by_natural_key).
+        # A wrong email and a wrong password get the same generic message.
         user = authenticate(request, username=email, password=password)
         if user is None:
-            return Response({'detail': 'Invalid email or password.'}, status=status.HTTP_401_UNAUTHORIZED)
+            locked_for = login_limit.register_failure(email)
+            if locked_for:
+                logger.warning('Login locked for %s after too many failed attempts', email)
+                return Response(
+                    {'detail': login_limit.lockout_message(locked_for)},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+            logger.info('Login failed for %s', email)
+            return Response({'detail': INVALID_LOGIN_MESSAGE}, status=status.HTTP_401_UNAUTHORIZED)
 
+        login_limit.reset(email)
         login(request, user)
         get_token(request)  # seed the csrftoken cookie for subsequent requests
+        logger.info('Login succeeded for %s', user.email)
         return Response(UserSerializer(user).data)
 
 
@@ -97,7 +122,7 @@ class ChangePasswordView(APIView):
 class UserListCreateView(APIView):
     """
     Backs the "Manage Users" page. Any authenticated user can list,
-    add, or deactivate accounts here — there's no role distinction in
+    add, or delete accounts here — there's no role distinction in
     this app, consistent with everything else. This is also the ONLY
     way a new account gets created: there is no public signup endpoint
     anywhere, so access to CertiWatch is entirely gated by someone who's
@@ -108,8 +133,6 @@ class UserListCreateView(APIView):
     """
 
     def get(self, request):
-        # Lists everyone, active or deactivated, so the page can show
-        # who's been turned off rather than just silently hiding them.
         users = User.objects.all().order_by('name')
         return Response(UserSerializer(users, many=True).data)
 
@@ -117,45 +140,34 @@ class UserListCreateView(APIView):
         serializer = UserCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        logger.info('User created: %s (by %s)', user.email, request.user.email)
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
 class UserDetailView(APIView):
-    def patch(self, request, pk):
-        """Currently only used to reactivate a deactivated user
-        (is_active: true). This mirrors delete()'s self-protection so
-        you can't accidentally do something odd to your own account
-        through this endpoint either, even though reactivating yourself
-        specifically isn't a real risk — kept for consistency."""
-        try:
-            user = User.objects.get(pk=pk)
-        except User.DoesNotExist:
-            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
-
-        is_active = request.data.get('is_active')
-        if is_active is not None:
-            user.is_active = bool(is_active)
-            user.save(update_fields=['is_active'])
-
-        return Response(UserSerializer(user).data)
-
     def delete(self, request, pk):
-        if int(pk) == request.user.id:
-            return Response(
-                {'detail': "You can't deactivate your own account while logged in as it."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        """Permanently delete a user. Their renewal history entries keep
+        existing with renewed_by = NULL (shown as "Deleted user"), and the
+        same email can be added again later with a new password."""
+        with transaction.atomic():
+            try:
+                user = User.objects.select_for_update().get(pk=pk)
+            except User.DoesNotExist:
+                return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        try:
-            user = User.objects.get(pk=pk)
-        except User.DoesNotExist:
-            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+            if User.objects.count() <= 1:
+                return Response(
+                    {'detail': "You can't delete the last remaining user."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if user.pk == request.user.pk:
+                return Response(
+                    {'detail': "You can't delete your own account while you're logged in as it."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
-        # Deactivate rather than hard-delete: preserves this person's
-        # history (e.g. RenewalRecord.renewed_by) instead of nulling it
-        # out, and "removing" someone from CertiWatch just means they
-        # can no longer log in — which is_active=False already does via
-        # Django's own ModelBackend authentication check.
-        user.is_active = False
-        user.save(update_fields=['is_active'])
-        return Response(UserSerializer(user).data)
+            email = user.email
+            user.delete()
+
+        logger.info('User deleted: %s (by %s)', email, request.user.email)
+        return Response(status=status.HTTP_204_NO_CONTENT)

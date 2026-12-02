@@ -2,14 +2,7 @@ import Link from 'next/link';
 import { FileCheck2 } from 'lucide-react';
 import type { Certificate } from '@/lib/types';
 import StatusBadge from '@/components/ui/StatusBadge';
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
+import { formatDMY } from '@/lib/dates';
 
 interface CertificateTableProps {
   certificates: Certificate[];
@@ -70,7 +63,11 @@ export default function CertificateTable({
                 )}
                 <div className="min-w-0">
                   <dt className="text-gray-400">Expiry Date</dt>
-                  <dd className="text-gray-700">{formatDate(cert.expiry_date)}</dd>
+                  <dd className="text-gray-700">{formatDMY(cert.expiry_date)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-gray-400">Days</dt>
+                  <dd className="text-gray-700">{cert.status_text}</dd>
                 </div>
               </dl>
             </Link>
@@ -86,6 +83,7 @@ export default function CertificateTable({
             {showCategoryColumn && <th className="px-5 py-3 font-medium">Category</th>}
             {showBranchColumn && <th className="px-5 py-3 font-medium">Branch</th>}
             <th className="px-5 py-3 font-medium">Expiry Date</th>
+            <th className="px-5 py-3 font-medium">Days</th>
             <th className="px-5 py-3 font-medium">Status</th>
           </tr>
         </thead>
@@ -103,7 +101,8 @@ export default function CertificateTable({
               <td className="px-5 py-3 text-gray-600">{cert.reference_number}</td>
               {showCategoryColumn && <td className="px-5 py-3 text-gray-600">{cert.category.name}</td>}
               {showBranchColumn && <td className="px-5 py-3 text-gray-600">{cert.branch.name}</td>}
-              <td className="px-5 py-3 text-gray-600">{formatDate(cert.expiry_date)}</td>
+              <td className="px-5 py-3 text-gray-600">{formatDMY(cert.expiry_date)}</td>
+              <td className="px-5 py-3 text-gray-600">{cert.status_text}</td>
               <td className="px-5 py-3">
                 <StatusBadge status={cert.status} />
               </td>

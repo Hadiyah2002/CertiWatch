@@ -43,23 +43,33 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env: set DB_NAME/DB_USER/DB_PASSWORD to a database you've created, e.g.:
+# Edit .env: set DJANGO_DEBUG=True for local development (or set a long
+# DJANGO_SECRET_KEY), and DB_NAME/DB_USER/DB_PASSWORD to a database you've
+# created, e.g.:
 #   createdb certiwatch
 #   createuser certiwatch --pwprompt
 
 python manage.py migrate
-python manage.py seed_data          # creates sample branches/categories/users/certificates
-python manage.py createsuperuser    # optional, for /admin/ access
+python manage.py create_admin       # asks for name, email and password (your first login)
+python manage.py seed_data --demo   # optional: demo branches/categories/certificates
+                                    # (without --demo it only adds the alert recipients)
 
 python manage.py runserver          # http://localhost:8000
 ```
 
-Seed script also creates the two accounts login is restricted to:
-`info@arkichem.com` (Faisal Alhayan) and
-`abdullahalzeer35@gmail.com` (Abdullah Fahad Zeer), both with password
-`ChangeMe123!` — **change these before any real deployment.** There is
-no public registration page anywhere in this app; the only way to add
-another account is directly via Django admin or the ORM.
+No passwords are hard-coded anywhere: the first account is created with
+`create_admin`, and after that people are added on the Manage Users
+page. There is no public registration page.
+
+Uploaded documents, logs, backups and the cache live in the data folder
+(`CERTIWATCH_DATA_DIR`, default `backend/data`, on the client PC
+`C:\CertiWatchData`). Documents are only served to logged-in users via
+`/api/certificates/{id}/document` and `/api/renewals/{id}/document`, never
+at a public `/media/` URL. `python manage.py check_documents` lists any
+certificate whose file is missing on disk.
+
+**Installing on the client PC:** follow [DEPLOYMENT.md](DEPLOYMENT.md)
+(scripts in `deploy/windows/`).
 
 To actually send email reminders, fill in the `EMAIL_*` variables in
 `.env` with real SMTP credentials. Alerts are sent from the company
@@ -72,9 +82,8 @@ page and can be any domain (Gmail, company addresses, anything). Port
 587 with `EMAIL_USE_TLS=True` is the usual combination; if that fails,
 try port 465 with `EMAIL_USE_SSL=True` and `EMAIL_USE_TLS=False`. TLS
 and SSL must never both be True (a clear warning is logged at startup if
-they are, because every send would fail). `FRONTEND_BASE_URL` sets the
-address used for the "View certificate" link in alert emails (defaults
-to `FRONTEND_ORIGIN`).
+they are, because every send would fail). Alert emails contain no links (localhost links don't
+work on other devices); the certificate document is attached instead.
 Boolean env vars (`EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DJANGO_DEBUG`)
 accept true/false, 1/0, yes/no or on/off in any case; anything else is
 rejected with a clear error. `EMAIL_TIMEOUT` (default 20 seconds) caps
@@ -105,19 +114,83 @@ To see the reminder system in action, run:
 python manage.py check_reminders
 ```
 
-This checks every certificate against its own `alert_days_before` and,
-for anything due:
-- creates a website `Notification` (visible via the bell icon in the
-  topbar, the Notifications page, or Django admin)
+This first refreshes every certificate's stored status for today
+(Asia/Riyadh), then, for each Expiring Soon or Expired certificate that
+is due:
+- updates that certificate's single website `Notification` (moves it to
+  the top of the Notifications page and marks it unread)
 - sends a real email to every active `EmailRecipient` (one separate
-  message per recipient, over a single SMTP connection)
+  message per recipient, over a single SMTP connection), **with the
+  certificate's document attached**
 
-**Reminders repeat every 7 days**, not just once — as long as a
-certificate stays within its own `alert_days_before` window, it'll keep
-alerting weekly until it's renewed (which clears its reminder history
-and starts a fresh cycle). Run the command again immediately and it'll
-report everything as "not due yet"; nothing repeats before 7 days have
-passed since the last send. Safe to run daily via cron.
+**Day counting and wording.** `raw = expiry_date - today` (Asia/Riyadh,
+`DJANGO_TIME_ZONE`): today is not counted, the expiry date is. One
+function, `status_label()` in `certificates/alerts.py`, produces the text
+used by every screen, email, report and export (and the API's
+`status_text`):
+
+| Situation | Status | Text |
+|---|---|---|
+| No expiry date | Active | No Expiry (Lifetime) |
+| `raw > alert_days_before` | Active | Expires in N Days |
+| `2 <= raw <= alert_days_before` | Expiring Soon | Expiring Soon in N Days |
+| `raw == 1` | Expiring Soon | Expires Tomorrow |
+| `raw == 0` | Expired | Expired Today |
+| `raw == -1` / `<= -2` | Expired | Expired 1 Day Ago / Expired N Days Ago |
+
+**Fixed 7-day alert calendar** (it never shifts):
+- Expiring Soon phase starts on `S = expiry_date - alert_days_before`
+  (only if `alert_days_before > 0`): alerts on S, S+7, S+14, ... before the
+  expiry date.
+- Expired phase starts on the expiry date E: alerts on E, E+7, E+14, ...
+  until renewed.
+- On each run, per channel, `D` = the latest alert day <= today in the
+  current phase. The channel is due if it has no `ReminderLog`, the
+  status changed since the last send (`alerted_status`), or the last send
+  (Riyadh date) is before D. So a day missed while the PC was off is sent
+  **once** on the next run, and the next alert is still on the calendar.
+- Example, expiry 30/11/2026, 30 days: 31/10, 07/11, 14/11, 21/11, 28/11
+  (Expiring Soon), 30/11 ("Expired Today"), 07/12, 14/12, ... (Expired).
+- An email that reached nobody is not logged, so a later run retries it.
+- The certificate page shows "Next reminder: dd/mm/yyyy"
+  (`next_alert_date` in the API).
+- **Lifetime certificates** (no expiry date, "This certificate never
+  expires" on the form) are always Active, never alert, can't be renewed,
+  are left out of the expiry charts and expired/by-month reports, count as
+  Active everywhere else, and show "Lifetime" in exports.
+- **Renewing** (or editing `expiry_date` / `alert_days_before`): if the
+  certificate becomes Active, its notification and reminder history are
+  removed. If it is still inside its alert window, only the reminder
+  history is cleared, so the next run sends a brand-new first alert.
+  Renewing needs a new issue date (>= the current one, < the new expiry)
+  and a new expiry date after the current one.
+- **Monthly summary**: the first reminders run of each month also emails
+  "CertiWatch Monthly Summary - <Month YYYY>" (counts, expiring in the next
+  90 days, expired and not renewed). `python manage.py send_monthly_summary --force`
+  sends it on demand.
+- Every run writes `<data folder>/status/reminders_last_run.json`;
+  `GET /api/system-status` and the Dashboard "Alert system" card warn if
+  reminders haven't run for 26 hours, emails failed, there are no
+  recipients, or there was no backup in 2 days.
+- Test any date with `python manage.py check_reminders --date 2026-12-31`.
+  `python manage.py refresh_statuses` only recalculates statuses.
+
+The client PC runs it at 08:00 and every 2 hours until 20:00 (see
+"Scheduling reminders" below); extra runs only send what is due.
+Overlapping runs are prevented with a PostgreSQL advisory lock: a second
+run while one is active prints a message and exits.
+
+**Loading existing certificates from Excel:** fill in
+`deploy/import/certificates_template.xlsx` (dates as dd/mm/yyyy text, or
+"Lifetime"), put the scanned documents in one folder, then
+
+```bash
+python manage.py import_certificates certificates.xlsx --documents C:\CertiWatchSetup\documents --dry-run
+python manage.py import_certificates certificates.xlsx --documents C:\CertiWatchSetup\documents
+```
+
+Every row is checked first; if any row has a problem, all problems are
+printed ("Row 7: ...") and nothing is imported. The import sends no emails.
 
 **Important if you're upgrading an existing database:** this version
 makes `reference_number` unique. If you already have certificates with
@@ -128,6 +201,41 @@ etc.) *before* the unique constraint is applied, so the migration can't
 fail on data that predates it. Those renamed values are just
 placeholders, though — search for `-DUP` afterward and give those
 certificates their real reference numbers.
+
+## Scheduling reminders
+
+`check_reminders` must run every day from **08:00 Asia/Riyadh**. The
+dashboard, reports and notification counts also refresh statuses on
+their own (at most once per day, when someone opens the app), but emails
+and new notification alerts only go out when `check_reminders` runs.
+You can always run it by hand too.
+
+**Windows (the client PC):** `deploy\windows\install-tasks.ps1` (run once
+as Administrator) creates the "CertiWatch Reminders" task: daily at 08:00
+and then every 2 hours until 20:00 (the PC's clock is set to Riyadh time),
+plus 3 minutes after every startup, catching up if the PC was off. It runs
+`deploy\windows\run-reminders.ps1`, which appends to
+`<data folder>\logs\reminders.log`. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+View it or run it now (PowerShell):
+
+```powershell
+Get-ScheduledTask -TaskName "CertiWatch Reminders" | Get-ScheduledTaskInfo
+Start-ScheduledTask -TaskName "CertiWatch Reminders"
+```
+
+**Linux (cron)**, with `backend/scripts/run_check_reminders.sh` (logs to
+`<data folder>/logs/reminders.log`): `chmod +x backend/scripts/run_check_reminders.sh`,
+then `crontab -e` and add:
+
+```cron
+CRON_TZ=Asia/Riyadh
+0 8 * * * /opt/certiwatch/backend/scripts/run_check_reminders.sh
+```
+
+`CRON_TZ` is supported by cronie (RHEL/Fedora). If your cron ignores it
+(e.g. Debian/Ubuntu's default cron), the time is in the server's time
+zone: use `0 5 * * *` on a UTC server, or set the server to Asia/Riyadh.
 
 ## Frontend setup (no Docker)
 
@@ -220,9 +328,9 @@ convention. Keep this consistent for any new endpoints you add.
 - `seed_data` management command populating 6 branches (Head
   Office/Riyadh, Jeddah, Dammam, Factory Malham, Khamis Mushait,
   Madinah Munawwarah — locations are reasonable placeholders, refine as
-  needed), 7 categories, 12 certificates with realistic reference
-  numbers spread across active/expiring_soon/expired states, and the 2
-  accounts login is restricted to (see below).
+  needed), 7 categories and 12 certificates with realistic reference
+  numbers spread across active/expiring_soon/expired states, only when
+  run with `--demo`. It never creates users; use `create_admin`.
 - Login page wired to real session auth; other pages are protected by an
   `AuthGuard` that redirects to `/login` if there's no active session.
 - **Status uses each certificate's own threshold.** `alert_days_before`
@@ -243,63 +351,48 @@ convention. Keep this consistent for any new endpoints you add.
   API (`POST /api/renewals`), so omitting it entirely is also fine.
 - **Reminders repeat every 7 days, with real email sending.** Two
   models back this: `ReminderLog` (one row per certificate+channel,
-  tracking `last_sent_at`) and `Notification` (a shared, company-wide
-  notice-board entry, not per-user). The `check_reminders` management
-  command checks every certificate against its own `alert_days_before`,
-  and for anything due — meaning never sent before, or 7+ days since
-  the last send — it creates a `Notification` for the website channel,
-  **sends a real email** (via Django's SMTP backend, configured through
+  tracking `last_sent_at` and `alerted_status`) and `Notification`
+  (exactly one shared, company-wide entry per certificate, not
+  per-user). The `check_reminders` management command refreshes
+  statuses, then for every Expiring Soon / Expired certificate that is
+  due (never sent this cycle, status changed since the last send, or 7+
+  days since the last send) it updates that certificate's `Notification`
+  (unread again) for the website channel and **sends a real email** (via Django's SMTP backend, configured through
   `EMAIL_*` env vars) to every active `EmailRecipient`. Reminders go out
   as email and website notifications only. If sending to one
   recipient fails, it prints `[email] FAILED for X: <error>` and the
   command moves on — it never crashes over one bad address or an
   unreachable mail server. The email channel is only recorded as sent
   if at least one recipient got it.
-  Safe to run daily via cron. **Renewing a certificate clears its
-  `ReminderLog` entries**, so the new expiry cycle starts sending fresh
-  reminders again. **Every channel's wording comes from one shared
-  function**, `build_reminder_message()` (in `check_reminders.py`) —
-  previously each channel built its own message independently, and the
-  website notification could show a confusing negative day count like
-  "-30 days" for an already-expired certificate. Now every channel says
-  either "expiring soon in N days" (or "expiring soon today") or
-  "expired N days ago", consistently, with expiry dates shown as
-  dd-mm-yyyy. Email gets the full multi-line version; the website
-  notification gets a condensed single-line version (the certificate
-  name is already shown separately in the bell dropdown, and
-  `Notification.message` is a short field, so repeating the full
-  block there would be redundant and risk overflowing it for a
-  long-named certificate).
-- **Notification bell in the topbar**: shows an unread-count badge and
-  opens a quick-preview dropdown (about 420px wide) of the latest 5
-  notifications (certificate name, "Expiring in 4 days" / "Expired 3
-  days ago", reference number, branch, relative time like "2h ago"),
-  each clickable to mark as read and jump to that certificate, plus a
-  "Mark all as read" option and a "View all notifications" link. The
-  unread count is polled every 2 minutes (one shared poller for the bell
-  and the sidebar badge) and refreshes immediately after anything is
-  marked read.
+  Run it daily (see "Scheduling reminders"). **Renewing a certificate
+  resets its alert cycle** (see the lifecycle table above). **Every
+  channel's wording comes from one shared function**, `status_label()` in
+  `certificates/alerts.py` ("Expiring Soon in N Days", "Expires Tomorrow",
+  "Expired Today", "Expired N Days Ago"); the notification panel shows
+  it live via the API's `status_text` field, and emails show expiry
+  dates as dd/mm/yyyy.
+- **Notifications are reached from the sidebar** ("Notifications", with
+  an unread-count badge polled every 2 minutes). There is no bell icon in
+  the top bar. Notifications are **shared company-wide**: every logged-in
+  user sees the same list, and marking one as read marks it read for
+  everyone. Opening a certificate from the Notifications page shows a
+  "Back to Notifications" link.
 - **No public sign-up — access is entirely invite-only via Manage
   Users.** There is no registration endpoint anywhere in the app
   (verified across both the API and the frontend), and the login page
   itself has no sign-up link or form — it's email and password only.
-  The seed script creates two starting accounts, Faisal Alhayan
-  (`info@arkichem.com`) and Abdullah Fahad Zeer
-  (`abdullahalzeer35@gmail.com`), and from then on the **only** way
-  anyone else gets access is an already-logged-in user adding them via
-  the Manage Users page (`/manage-users`, linked from the sidebar).
-  That page lists every user (active and deactivated), lets you add a
-  new one (name, email, password — created the same way the seed script
-  does, through Django's `UserManager`), and lets you deactivate anyone
-  except yourself — deactivating your own account while logged in as it
-  is blocked both in the UI and on the backend, so there's no way to
-  accidentally lock yourself out. Deactivating sets `is_active=False`
-  rather than hard-deleting, so a deactivated person's history (e.g.
-  `RenewalRecord.renewed_by`) isn't lost, and they simply can no longer
-  log in. **Deactivated users can be reactivated** from the same page —
-  a green "Activate" button (visually distinct from the red Deactivate
-  action, so the two can't be confused) appears in place of Deactivate
-  once someone's turned off, restoring their access immediately.
+  The first account is created with `python manage.py create_admin`,
+  and from then on the **only** way anyone else gets access is an
+  already-logged-in user adding them via the Manage Users page
+  (`/manage-users`, linked from the sidebar). That page lists every
+  user, lets you add a new one (name, email, password), and has a
+  **"Delete user"** button that permanently deletes someone after a
+  confirmation. You can't delete yourself or the last remaining user.
+  Their renewal history entries stay, shown as renewed by "Deleted
+  user", and the same email can be added again later with a new
+  password. Emails are stored lowercase and login is case-insensitive.
+  After 5 wrong passwords for one email within 15 minutes, that email is
+  locked for 15 minutes (`LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES`).
 - **`responsible_user` has been removed entirely** from the Certificate
   model, API, and forms. Alert targeting is no longer per-certificate —
   see Alert Recipients below.
@@ -396,9 +489,10 @@ convention. Keep this consistent for any new endpoints you add.
   `send_test_email` command — see Backend setup above.
 - **More reliable alert emails.** Each alert (`send_alert_email()` in
   `check_reminders.py`) has the subject
-  "CertiWatch Alert: {name} - {expiring soon in N days / expired N days
-  ago}", a plain-text body plus a clean HTML version (inline styles, no
-  images, a small details table and a "View certificate" link), a
+  "CertiWatch Alert: {name} - {status text}", a plain-text body plus a
+  clean HTML version (the status as a 22px headline, amber or red, then a
+  details table with issue/expiry/alert-start dates, and the certificate
+  document attached; no links), a
   Reply-To of the sending mailbox, and a Message-ID on the sender's own
   domain instead of this computer's name (spam filters penalize the
   latter). Each recipient gets their own message over one shared SMTP
@@ -412,9 +506,9 @@ convention. Keep this consistent for any new endpoints you add.
   filter, filter tabs (All / Unread / Expiring Soon / Expired) plus a
   search box (certificate name or reference number), and the list
   grouped into Today / Yesterday / Earlier. Each notification is a
-  large card with a status badge, the certificate name, "Expiring in N
-  days" / "Expired N days ago", reference number, expiry date
-  (dd-mm-yyyy), branch, time ago, and an unread dot and highlight;
+  large card with a status badge, the certificate name, the live status
+  text from the API, reference number, expiry date
+  (dd/mm/yyyy), branch, time ago, and an unread dot and highlight;
   buttons to view the certificate or mark it read (clicking the card
   does both). Loads 20 at a time with "Load more", shows loading
   skeletons and a friendly empty state, and works on phones (cards
@@ -424,7 +518,10 @@ convention. Keep this consistent for any new endpoints you add.
   reference number, expiry date, status, days until expiry, branch and
   category names). `GET /api/notifications` accepts `?is_read=true|false`,
   `?status=expiring_soon|expired` and `?q=` (certificate name or
-  reference number), 20 per page. New `GET /api/notifications/unread-count`
+  reference number), 20 per page. The list, unread-count and summary
+  only include certificates that are currently Expiring Soon or Expired,
+  and each certificate has at most one notification (with a live
+  `status_text`). New `GET /api/notifications/unread-count`
   and `GET /api/notifications/summary` (counts for the summary cards).
   Marking one as read is still `PATCH /api/notifications/{id}` with
   `{"is_read": true}`, and marking all is still
@@ -444,11 +541,8 @@ convention. Keep this consistent for any new endpoints you add.
 
 1. Deeper dashboard interactions (drill-downs, filters)
 2. Search / filtering across certificates (beyond category/branch drill-down)
-3. Renewal history view (the data is captured via `RenewalRecord` on
-   every renewal; there's no page listing that history yet)
-4. Deployment on the client's own server (reverse proxy config,
-   `DEBUG=False` hardening, static/media serving, backups, and a real
-   cron schedule for `check_reminders`)
+(Done since: renewal history is shown on each certificate's page, and
+single-PC deployment is covered by [DEPLOYMENT.md](DEPLOYMENT.md).)
 
 ## Email troubleshooting
 
@@ -514,9 +608,18 @@ on port 8000, or crashed. Check the terminal you started it in for a
 traceback.
 
 **Dashboard loads but shows all zeros / an error banner.**
-You likely skipped `python manage.py seed_data`, or your database is
-empty for another reason. Run it from `backend/` with the virtual
+Your database is probably empty. For local testing, run
+`python manage.py seed_data --demo` from `backend/` with the virtual
 environment active.
+
+**"The document file is missing on the server".**
+The database points at a file that isn't in `<data folder>\media`. Run
+`python manage.py check_documents` to list all of them, then copy the
+media folder into place or re-upload the document via Edit.
+
+**Locked out after wrong passwords.**
+Wait 15 minutes (the message says how long), or clear the cache folder
+`<data folder>\cache`.
 
 **`django.db.utils.OperationalError` on `migrate` or `runserver`.**
 PostgreSQL isn't running, or the credentials in `backend/.env` don't

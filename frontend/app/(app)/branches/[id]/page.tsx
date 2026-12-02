@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { apiFetch } from '@/lib/api';
-import type { Branch, Certificate, PaginatedResponse } from '@/lib/types';
+import { apiFetch, apiFetchAll } from '@/lib/api';
+import type { Branch, Certificate } from '@/lib/types';
 import CertificateTable from '@/components/certificates/CertificateTable';
 
 export default function BranchDetailPage() {
@@ -21,11 +21,11 @@ export default function BranchDetailPage() {
     setError(null);
     Promise.all([
       apiFetch<Branch>(`/branches/${params.id}`),
-      apiFetch<PaginatedResponse<Certificate>>(`/certificates?branch=${params.id}`),
+      apiFetchAll<Certificate>(`/certificates?branch=${params.id}`),
     ])
       .then(([br, certs]) => {
         setBranch(br);
-        setCertificates(certs.results);
+        setCertificates(certs);
       })
       .catch(() => setError('Could not load this branch.'))
       .finally(() => setLoading(false));

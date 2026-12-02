@@ -2,8 +2,8 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { Mail, Plus, Trash2 } from 'lucide-react';
-import { apiFetch, ApiError } from '@/lib/api';
-import type { EmailRecipient, PaginatedResponse } from '@/lib/types';
+import { ApiError, apiFetch, apiFetchAll } from '@/lib/api';
+import type { EmailRecipient } from '@/lib/types';
 import Toggle from '@/components/ui/Toggle';
 
 function EmailRecipientsSection() {
@@ -18,8 +18,8 @@ function EmailRecipientsSection() {
 
   function load() {
     setLoading(true);
-    apiFetch<PaginatedResponse<EmailRecipient>>('/email-recipients')
-      .then((res) => setRecipients(res.results))
+    apiFetchAll<EmailRecipient>('/email-recipients')
+      .then(setRecipients)
       .catch(() => setError('Could not load email recipients.'))
       .finally(() => setLoading(false));
   }
@@ -111,9 +111,11 @@ function EmailRecipientsSection() {
         </div>
       )}
 
-      <form onSubmit={handleAdd} className="flex flex-col gap-2 border-t border-gray-100 p-4 sm:flex-row sm:items-start">
+      <form onSubmit={handleAdd} autoComplete="off" className="flex flex-col gap-2 border-t border-gray-100 p-4 sm:flex-row sm:items-start">
         <input
           type="text"
+          name="recipient-name"
+          autoComplete="off"
           required
           placeholder="Name"
           value={name}
@@ -122,6 +124,8 @@ function EmailRecipientsSection() {
         />
         <input
           type="email"
+          name="recipient-email"
+          autoComplete="off"
           required
           placeholder="Email address"
           value={email}

@@ -135,7 +135,7 @@ export default function ReportsPage() {
           <div>
             <h2 className="text-sm font-semibold text-gray-900">Certificates Expired</h2>
             <p className="mt-0.5 text-xs text-gray-500">
-              Based on each certificate's current expiry date, for the selected period.
+              Certificates whose current expiry date in the selected period has already passed (expiry day included). Upcoming expiries are under &quot;Certificates Expiring by Month&quot;.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -167,12 +167,12 @@ export default function ReportsPage() {
           <>
             <p className="px-5 pt-4 text-sm text-gray-600">
               <span className="font-semibold text-gray-900">{expiredData?.count ?? 0}</span> certificate
-              {expiredData?.count === 1 ? '' : 's'} expiring in <span className="font-medium">{expiredData?.period}</span>
+              {expiredData?.count === 1 ? '' : 's'} expired in <span className="font-medium">{expiredData?.period}</span>
             </p>
             <div className="mt-3 overflow-hidden">
               <CertificateTable
                 certificates={expiredData?.certificates ?? []}
-                emptyMessage={`No certificates expiring in ${expiredData?.period ?? 'this period'}.`}
+                emptyMessage={`No certificates expired in ${expiredData?.period ?? 'this period'}.`}
               />
             </div>
           </>

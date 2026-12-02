@@ -2,9 +2,10 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiFetch, ApiError } from '@/lib/api';
-import type { Branch, Certificate, CertificateCategory, PaginatedResponse } from '@/lib/types';
+import { ApiError, apiFetch, apiFetchAll } from '@/lib/api';
+import type { Branch, Certificate, CertificateCategory } from '@/lib/types';
 import DateField from '@/components/ui/DateField';
+import DocumentLink from '@/components/ui/DocumentLink';
 
 interface CertificateFormProps {
   mode: 'create' | 'edit';
@@ -25,6 +26,8 @@ export default function CertificateForm({ mode, initial }: CertificateFormProps)
   const [description, setDescription] = useState(initial?.description ?? '');
   const [issueDate, setIssueDate] = useState(initial?.issue_date ?? '');
   const [expiryDate, setExpiryDate] = useState(initial?.expiry_date ?? '');
+  // Lifetime = never expires: no expiry date, no alerts.
+  const [lifetime, setLifetime] = useState(initial ? initial.expiry_date === null : false);
   const [alertDaysBefore, setAlertDaysBefore] = useState<string>(
     initial ? String(initial.alert_days_before) : '30'
   );
@@ -37,21 +40,21 @@ export default function CertificateForm({ mode, initial }: CertificateFormProps)
   // Immediate client-side feedback as soon as both dates are filled in,
   // rather than waiting for a round trip to the backend to find out.
   useEffect(() => {
-    if (issueDate && expiryDate && expiryDate <= issueDate) {
+    if (!lifetime && issueDate && expiryDate && expiryDate <= issueDate) {
       setDateError('Expiry date must be after the issue date.');
     } else {
       setDateError(null);
     }
-  }, [issueDate, expiryDate]);
+  }, [issueDate, expiryDate, lifetime]);
 
   useEffect(() => {
     Promise.all([
-      apiFetch<PaginatedResponse<CertificateCategory>>('/categories'),
-      apiFetch<PaginatedResponse<Branch>>('/branches'),
+      apiFetchAll<CertificateCategory>('/categories'),
+      apiFetchAll<Branch>('/branches'),
     ])
       .then(([cats, brs]) => {
-        setCategories(cats.results);
-        setBranches(brs.results);
+        setCategories(cats);
+        setBranches(brs);
       })
       .catch(() => setError('Could not load form options (categories/branches).'))
       .finally(() => setOptionsLoading(false));
@@ -69,19 +72,25 @@ export default function CertificateForm({ mode, initial }: CertificateFormProps)
     formData.append('branch_id', branchId);
     formData.append('description', description);
     formData.append('issue_date', issueDate);
-    formData.append('expiry_date', expiryDate);
+    // An empty expiry date is how the backend stores a lifetime certificate.
+    formData.append('expiry_date', lifetime ? '' : expiryDate);
     formData.append('alert_days_before', alertDaysBefore);
     if (file) {
       formData.append('attached_file', file);
     }
 
-    if (!issueDate || !expiryDate) {
-      setError('Please choose both an issue date and an expiry date.');
+    if (!issueDate) {
+      setError('Please choose an issue date.');
+      setSaving(false);
+      return;
+    }
+    if (!lifetime && !expiryDate) {
+      setError('Please choose an expiry date, or tick "This certificate never expires (Lifetime)".');
       setSaving(false);
       return;
     }
 
-    if (expiryDate <= issueDate) {
+    if (!lifetime && expiryDate <= issueDate) {
       setDateError('Expiry date must be after the issue date.');
       setSaving(false);
       return;
@@ -172,6 +181,19 @@ export default function CertificateForm({ mode, initial }: CertificateFormProps)
         />
       </div>
 
+      <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+        <input
+          type="checkbox"
+          checked={lifetime}
+          onChange={(e) => {
+            setLifetime(e.target.checked);
+            if (e.target.checked) setExpiryDate('');
+          }}
+          className="h-4 w-4 rounded border-gray-300 text-brand focus:ring-brand"
+        />
+        This certificate never expires (Lifetime)
+      </label>
+
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
         <div>
           <label className="block text-sm font-medium text-gray-700">Issue Date</label>
@@ -182,11 +204,12 @@ export default function CertificateForm({ mode, initial }: CertificateFormProps)
         <div>
           <label className="block text-sm font-medium text-gray-700">Expiry Date</label>
           <div className="mt-1">
-            <DateField value={expiryDate} onChange={setExpiryDate} required />
+            <DateField value={expiryDate} onChange={setExpiryDate} required={!lifetime} disabled={lifetime} />
           </div>
+          {lifetime && <p className="mt-1 text-xs text-gray-400">No expiry date: lifetime certificates never alert.</p>}
           {dateError && <p className="mt-1 text-xs text-red-600">{dateError}</p>}
         </div>
-        <div>
+        <div className={lifetime ? 'hidden' : undefined}>
           <label className="block text-sm font-medium text-gray-700">Alert me before expiry (days)</label>
           <input
             type="number"
@@ -205,14 +228,14 @@ export default function CertificateForm({ mode, initial }: CertificateFormProps)
 
       <div>
         <label className="block text-sm font-medium text-gray-700">Document (PDF, JPG, JPEG, PNG)</label>
-        {initial?.attached_file && !file && (
-          <p className="mt-1 text-xs text-gray-500">
+        {initial?.document_url && !file && (
+          <div className="mt-1 text-xs text-gray-500">
             Current file:{' '}
-            <a href={initial.attached_file} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+            <DocumentLink url={initial.document_url} version={initial.updated_at} className="text-brand hover:underline">
               view existing document
-            </a>{' '}
+            </DocumentLink>{' '}
             — choosing a new file below will replace it.
-          </p>
+          </div>
         )}
         <input
           type="file"

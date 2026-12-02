@@ -4,7 +4,6 @@ import { useCallback, useState } from 'react';
 import { HelpCircle, Menu } from 'lucide-react';
 import GlobalSearch from './GlobalSearch';
 import HelpPanel from './HelpPanel';
-import NotificationBell from './NotificationBell';
 import UserMenu from './UserMenu';
 
 interface TopbarProps {
@@ -32,7 +31,6 @@ export default function Topbar({ menuOpen, onMenuClick }: TopbarProps) {
       <GlobalSearch />
 
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        <NotificationBell />
         <button
           type="button"
           onClick={() => setHelpOpen(true)}

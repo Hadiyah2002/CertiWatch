@@ -3,8 +3,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { apiFetch, ApiError } from '@/lib/api';
-import type { Branch, PaginatedResponse } from '@/lib/types';
+import { ApiError, apiFetch, apiFetchAll } from '@/lib/api';
+import type { Branch } from '@/lib/types';
 import Modal from '@/components/ui/Modal';
 
 export default function BranchesPage() {
@@ -23,8 +23,8 @@ export default function BranchesPage() {
 
   function load() {
     setLoading(true);
-    apiFetch<PaginatedResponse<Branch>>('/branches')
-      .then((res) => setBranches(res.results))
+    apiFetchAll<Branch>('/branches')
+      .then(setBranches)
       .catch(() => setError('Could not load branches.'))
       .finally(() => setLoading(false));
   }
