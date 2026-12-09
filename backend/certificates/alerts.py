@@ -14,12 +14,15 @@ Fixed alert calendar (never shifts, whatever day a run happens):
       renewed.
   Lifetime certificates (no expiry_date) never alert.
 """
+import logging
 from datetime import timedelta
 
 from django.core.cache import cache
 from django.utils import timezone
 
 from .models import Certificate
+
+logger = logging.getLogger('certiwatch.alerts')
 
 STATUS_REFRESH_CACHE_KEY = 'certiwatch:statuses_refreshed_on'
 ALERT_INTERVAL_DAYS = 7
@@ -152,10 +155,20 @@ def ensure_statuses_fresh(today=None):
     Returns the number of rows changed, or None if already refreshed today."""
     today = today or timezone.localdate()
     marker = today.isoformat()
-    if cache.get(STATUS_REFRESH_CACHE_KEY) == marker:
-        return None
+    # The cache is only a "done today" marker. On Windows the file cache can
+    # raise PermissionError when parallel requests (e.g. the dashboard's first
+    # load of the day) touch the same file at once; that must never fail the
+    # request. Refreshing twice is harmless.
+    try:
+        if cache.get(STATUS_REFRESH_CACHE_KEY) == marker:
+            return None
+    except OSError:
+        pass
     changed = Certificate.refresh_statuses(today)
-    cache.set(STATUS_REFRESH_CACHE_KEY, marker, timeout=2 * 24 * 60 * 60)
+    try:
+        cache.set(STATUS_REFRESH_CACHE_KEY, marker, timeout=2 * 24 * 60 * 60)
+    except OSError as exc:
+        logger.warning('Could not save the status-refresh marker (will retry): %s', exc)
     return changed
 
 

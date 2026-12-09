@@ -152,9 +152,8 @@ export default function AlertRecipientsPage() {
       <div>
         <h1 className="text-xl font-semibold text-gray-900">Alert Recipients</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Manage who receives expiry reminders. This is the only place recipients are configured —
-          there's no per-certificate assignment anymore. Toggle someone off to pause their alerts
-          without removing them.
+          The people listed here receive the alert emails for all certificates. Turn the switch off
+          to pause someone&apos;s alerts without removing them.
         </p>
       </div>
 
