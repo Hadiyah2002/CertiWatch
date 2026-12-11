@@ -72,8 +72,15 @@ try {
     $dailyFile = Join-Path $dailyDir "certiwatch_$today.dump"
     $env:PGPASSWORD = $envValues['DB_PASSWORD']
     try {
-        & $pgDump --format=custom --no-password --host=$dbHost --port=$dbPort --username=$dbUser --file=$dailyFile $dbName
-        if ($LASTEXITCODE -ne 0) { throw "pg_dump failed with exit code $LASTEXITCODE" }
+        # Right after startup the database may not accept connections yet:
+        # try up to 5 times, 1 minute apart.
+        for ($attempt = 1; $attempt -le 5; $attempt++) {
+            & $pgDump --format=custom --no-password --host=$dbHost --port=$dbPort --username=$dbUser --file=$dailyFile $dbName
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 5) { throw "pg_dump failed with exit code $LASTEXITCODE (5 attempts)" }
+            Write-CwLog $log "pg_dump failed with exit code $LASTEXITCODE (attempt $attempt of 5), retrying in 60 seconds"
+            Start-Sleep -Seconds 60
+        }
     } finally {
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }

@@ -30,8 +30,11 @@ Set-ExecutionPolicy -Scope Process Bypass
 - [ ] Installers (download on the client PC or bring on USB):
       Python 3.11 (64-bit), Node.js 20 LTS, PostgreSQL 16 (EDB installer).
 - [ ] The **release zip** of CertiWatch (made in step 1).
-- [ ] The client's **filled Excel file** (from `deploy\import\certificates_template.xlsx`)
-      and a **folder with the scanned documents** named in it.
+- [ ] **Name and email of the first user** (the main administrator, e.g. Mahmood). He also
+      gets the alert emails until the client adds more people.
+- [ ] *Optional:* the client's **filled Excel file** (from `deploy\import\certificates_template.xlsx`)
+      and a **folder with the scanned documents** named in it. Only if the client wants
+      their certificates loaded for them; otherwise they add everything in the website.
 - [ ] **SMTP details** of the sending mailbox: server, port, TLS/SSL, email address, password.
 - [ ] A **USB drive** for the backup copy (it stays plugged into the PC).
 - [ ] **Internet on the client PC during installation**: steps 6 and 7 download the
@@ -63,6 +66,9 @@ Compress-Archive -Path C:\temp\CertiWatch-release\* -DestinationPath C:\temp\Cer
 
 You should see: `C:\temp\CertiWatch-release.zip` (a few MB). Check inside: there is a
 `backend` and a `frontend` folder, and **no** `.env` file.
+
+*Steps 1.3 to 1.5 only if the client sent an Excel file. If the client will enter
+their own branches, categories and certificates in the website, skip to step 1A.*
 
 **1.3 Fill in the Excel template** with the client's certificates (or check
 the one the client filled). Rules are on its "Instructions" sheet. Most
@@ -109,7 +115,11 @@ You should see: `Imported N certificate(s).`, the count per status, and
 |---|---|
 | `C:\CertiWatch` | The program (the release zip, unzipped) |
 | `C:\CertiWatchData` | Documents, backups, logs, status (created automatically) |
-| `C:\CertiWatchSetup` | The release zip, the client's Excel file and documents folder (first load only) |
+| `C:\CertiWatchSetup` | The release zip (and the client's Excel file and documents, if any) |
+
+You create only `C:\CertiWatchSetup` yourself. `C:\CertiWatch` is made when you unzip
+(step 5), and `C:\CertiWatchData` with all its folders (documents, backups, logs) is
+created automatically.
 
 Use C: because every script, scheduled task and command in this guide uses these paths. A
 D: drive is often a recovery partition, a DVD or USB drive, or missing. (The scripts accept
@@ -163,7 +173,11 @@ and do not save any of your passwords on the client PC.
 tzutil /s "Arab Standard Time"
 ```
 
-- [ ] **Never sleep** (scheduled tasks don't run while the PC sleeps; the screen may turn off):
+- [ ] **Never sleep** while it is on (scheduled tasks don't run while the PC sleeps; the screen
+      may turn off). Switching the PC **off** after office hours is fine: on start-up, the
+      reminders run after 3 minutes and the backup after 10 minutes. On a laptop, also set
+      **closing the lid** to "Do nothing" (Control Panel > Power Options > Choose what closing
+      the lid does).
 
 ```powershell
 powercfg /change standby-timeout-ac 0
@@ -250,7 +264,12 @@ py -3.11 -m venv .venv
 .venv\Scripts\python.exe manage.py check
 ```
 
-You should see: `create_admin` asks for name, email and password (the first login);
+`create_admin` creates the first user: enter **Mahmood's** name and email (or whoever the
+client named as main administrator), let the client type the password, and answer **Y** to
+"Also send the alert emails to this person?". He is then the only user and the only alert
+recipient; the client adds everyone else in the website.
+
+You should see: `User ... created.` and `... added to Alert Recipients.`;
 `send_test_email` prints the server's reply and the email arrives; `check` says
 `System check identified no issues`.
 
@@ -274,7 +293,10 @@ npm run build
 
 You should see: `Compiled successfully` and a list of pages.
 
-## 8. Load the client's data
+## 8. Load the client's data (only with an Excel file)
+
+The release contains **no data**: no certificates, branches, categories or other users.
+If the client will enter everything themselves in the website, **skip this step**.
 
 - [ ] The Excel file and the documents folder are in `C:\CertiWatchSetup` (copied in step 1A)
       (e.g. `C:\CertiWatchSetup\certificates.xlsx` and `C:\CertiWatchSetup\documents`).
@@ -310,8 +332,10 @@ and `All N document file(s) are present.`
 
 ## 9. Users and alert recipients
 
-- [ ] Log in (after step 10) and add the users on **Manage Users**.
-- [ ] Add the people who should get alert emails on **Alert Recipients**.
+- [ ] Log in (after step 10) as the first user (Mahmood). **Manage Users** and **Alert
+      Recipients** show only him.
+- [ ] The client adds other users on **Manage Users** and other people who should get alert
+      emails on **Alert Recipients**, now or later.
       **Only trusted people: alert emails carry the certificate documents as attachments.**
 
 ## 10. Make it start automatically
@@ -433,7 +457,9 @@ expiry charts, and shows "Lifetime" in exports.
 
 ## Backups
 
-Every night at 23:00, with no action needed:
+Every night at 23:00, **and 10 minutes after the PC is switched on**, with no action needed.
+A PC that is switched off after office hours is therefore backed up every morning.
+(If the database is not ready yet, the backup retries 5 times, 1 minute apart.)
 
 | What | Where | Kept |
 |---|---|---|
@@ -443,6 +469,10 @@ Every night at 23:00, with no action needed:
 | Second copy | `CERTIWATCH_BACKUP_COPY_TO` (the USB drive), same folders | same |
 
 If the USB drive is not plugged in, the local backup still runs and the log shows a warning.
+
+**Monthly copy kept off the PC (recommended):** once a month, copy the whole folder
+`C:\CertiWatchData\backups` to an external drive or other safe place. It holds every daily
+backup of the last 30 days, one backup per month for 12 months, and all documents.
 The Dashboard warns if there was no backup in 2 days. Status: `C:\CertiWatchData\status\backup_last_run.json`.
 
 Back up now:

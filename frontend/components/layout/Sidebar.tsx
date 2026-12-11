@@ -37,16 +37,15 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <>
-      <div className="flex flex-nowrap items-center gap-3 px-6 py-5">
+      <div className="flex justify-center px-6 pb-2 pt-4">
         <Image
           src="/logos/arki-logo.png"
-          alt="Arki"
-          width={96}
-          height={64}
-          className="h-auto shrink-0"
+          alt="Arki for Advanced Construction Chemicals"
+          width={176}
+          height={117}
+          className="h-auto w-44 shrink-0"
           priority
         />
-        <span className="min-w-0 whitespace-nowrap text-lg font-semibold tracking-tight">CertiWatch</span>
       </div>
 
       <nav className="flex-1 px-3 py-2 space-y-1">

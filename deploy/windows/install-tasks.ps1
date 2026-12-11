@@ -8,7 +8,7 @@
 #                         every 2 hours until 20:00, plus 3 minutes after startup;
 #                         runs as soon as possible after a missed start. Extra runs
 #                         are harmless: a run only sends what is due and not yet sent.
-#   CertiWatch Backup     daily 23:00; runs as soon as possible after a missed start
+#   CertiWatch Backup     daily 23:00 and 10 minutes after startup; runs as soon as possible after a missed start
 #
 # Also creates a "CertiWatch" desktop shortcut (all users) to http://localhost:3000/login.
 # No firewall rules are added: everything listens on 127.0.0.1 only.
@@ -58,6 +58,10 @@ $jobSettings = New-ScheduledTaskSettingsSet `
 $startup = New-ScheduledTaskTrigger -AtStartup
 $reminderStartup = New-ScheduledTaskTrigger -AtStartup
 $reminderStartup.Delay = 'PT3M'   # 3 minutes after boot, once backend/DB are up
+# Backup also 10 minutes after boot: a PC that is switched off every evening
+# never reaches 23:00, so it is backed up each morning instead.
+$backupStartup = New-ScheduledTaskTrigger -AtStartup
+$backupStartup.Delay = 'PT10M'
 
 # Daily at 08:00, then every 2 hours for 12 hours (08:00, 10:00 ... 20:00), so a
 # failed send (e.g. no internet at 08:00) is retried the same day.
@@ -74,8 +78,8 @@ $tasks = @(
        Triggers = @($reminderDaily, $reminderStartup); Settings = $jobSettings;
        Description = 'CertiWatch reminder emails and notifications (08:00-20:00 every 2 hours, and after startup).' },
     @{ Name = 'CertiWatch Backup';    Script = 'backup.ps1';
-       Triggers = @((New-ScheduledTaskTrigger -Daily -At '23:00')); Settings = $jobSettings;
-       Description = 'CertiWatch daily database + documents backup (23:00).' }
+       Triggers = @((New-ScheduledTaskTrigger -Daily -At '23:00'), $backupStartup); Settings = $jobSettings;
+       Description = 'CertiWatch daily database + documents backup (23:00, and 10 minutes after startup).' }
 )
 
 foreach ($task in $tasks) {
