@@ -14,32 +14,31 @@ from certificates.models import (
 
 class Command(BaseCommand):
     help = (
-        'Seed alert recipients. With --demo, also add demo branches, categories and '
-        'certificates for local testing. Never creates users or passwords: use '
-        '`python manage.py create_admin` for that.'
+        'Load the default branches, categories and alert recipient (Mahmood). '
+        'With --demo, also add demo certificates for local testing. Never creates '
+        'users or passwords: use `python manage.py create_admin` for that.'
     )
 
     def add_arguments(self, parser):
         parser.add_argument(
             '--demo',
             action='store_true',
-            help='Also create demo branches, categories and certificates (local testing only).',
+            help='Also create demo certificates (local testing only).',
         )
 
     @transaction.atomic
     def handle(self, *args, **options):
         today = timezone.localdate()
+        branches, categories = self._seed_reference_data()
         if options['demo']:
-            self._seed_demo(today)
+            self._seed_demo(today, branches, categories)
         self._seed_recipients()
         self.stdout.write(self.style.SUCCESS(
             'Seed complete. Create a login with: python manage.py create_admin'
         ))
 
-    def _seed_demo(self, today):
+    def _seed_reference_data(self):
         # --- Branches ----------------------------------------------------
-        # PLACEHOLDER LOCATIONS: names are real, location strings are
-        # reasonable stand-ins — refine via the Branches section as needed.
         branches_data = [
             {'name': 'Head Office (Riyadh)', 'location': 'Riyadh, Saudi Arabia'},
             {'name': 'Jeddah Branch', 'location': 'Jeddah, Saudi Arabia'},
@@ -63,12 +62,18 @@ class Command(BaseCommand):
             {'name': 'Municipal Certificate', 'description': 'Certificates issued by local municipalities.'},
             {'name': 'Safety/Compliance Document', 'description': 'Safety, health, and regulatory compliance documents.'},
             {'name': 'Other', 'description': 'Anything not covered by the categories above.'},
+            {'name': 'Safety/Compliance', 'description': ''},
+            {'name': 'Municipality', 'description': ''},
+            {'name': 'Property', 'description': ''},
         ]
         categories = {}
         for data in categories_data:
             cat, _ = CertificateCategory.objects.get_or_create(name=data['name'], defaults=data)
             categories[cat.name] = cat
         self.stdout.write(self.style.SUCCESS(f'Categories ready ({len(categories)}).'))
+        return branches, categories
+
+    def _seed_demo(self, today, branches, categories):
 
         # --- Certificates --------------------------------------------------
         # (name, reference_number, category, branch, issue offset days, expiry offset days, alert_days_before)
@@ -130,12 +135,10 @@ class Command(BaseCommand):
 
     def _seed_recipients(self):
         # --- Alert Recipients --------------------------------------------
-        # These replace per-certificate responsible_user targeting: every
-        # active recipient here gets every reminder, managed entirely from
-        # the Alert Recipients page.
+        # The only default recipient. Every active recipient gets every
+        # reminder; the client adds more people on the Alert Recipients page.
         email_recipients_data = [
-            {'name': 'Faisal Alhayan', 'email': 'info@arkichem.com'},
-            {'name': 'Abdullah Fahad Zeer', 'email': 'abdullahalzeer35@gmail.com'},
+            {'name': 'Mahmood', 'email': 'gm@arkichem.com'},
         ]
         for data in email_recipients_data:
             EmailRecipient.objects.get_or_create(email=data['email'], defaults=data)

@@ -30,8 +30,8 @@ Set-ExecutionPolicy -Scope Process Bypass
 - [ ] Installers (download on the client PC or bring on USB):
       Python 3.11 (64-bit), Node.js 20 LTS, PostgreSQL 16 (EDB installer).
 - [ ] The **release zip** of CertiWatch (made in step 1).
-- [ ] **Name and email of the first user** (the main administrator, e.g. Mahmood). He also
-      gets the alert emails until the client adds more people.
+- [ ] The first user is **Mahmood (gm@arkichem.com)**, the main administrator. He is also the
+      only default alert recipient until the client adds more people.
 - [ ] *Optional:* the client's **filled Excel file** (from `deploy\import\certificates_template.xlsx`)
       and a **folder with the scanned documents** named in it. Only if the client wants
       their certificates loaded for them; otherwise they add everything in the website.
@@ -258,18 +258,24 @@ cd C:\CertiWatch\backend
 py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe manage.py migrate
+.venv\Scripts\python.exe manage.py seed_data
 .venv\Scripts\python.exe manage.py create_admin
 .venv\Scripts\python.exe manage.py collectstatic --noinput
 .venv\Scripts\python.exe manage.py send_test_email your-address@example.com
 .venv\Scripts\python.exe manage.py check
 ```
 
-`create_admin` creates the first user: enter **Mahmood's** name and email (or whoever the
-client named as main administrator), let the client type the password, and answer **Y** to
-"Also send the alert emails to this person?". He is then the only user and the only alert
-recipient; the client adds everyone else in the website.
+`seed_data` loads the default data: **6 branches** (Head Office (Riyadh), Jeddah, Dammam,
+Factory Malham, Khamis Mushait, Madinah Munawwarah), **10 categories** and **Mahmood
+(gm@arkichem.com)** as the only alert recipient. No certificates. Running it twice adds nothing.
 
-You should see: `User ... created.` and `... added to Alert Recipients.`;
+`create_admin` creates the first user: enter **Mahmood** and **gm@arkichem.com**, let the
+client type the password, and answer **Y** to "Also send the alert emails to this person?".
+He is then the only user and the only alert recipient; the client adds everyone else in the
+website.
+
+You should see: `Branches ready (6).`, `Categories ready (10).`, `Email recipients ready (1).`,
+`User gm@arkichem.com created.` and `gm@arkichem.com is already on Alert Recipients.`;
 `send_test_email` prints the server's reply and the email arrives; `check` says
 `System check identified no issues`.
 
@@ -295,8 +301,8 @@ You should see: `Compiled successfully` and a list of pages.
 
 ## 8. Load the client's data (only with an Excel file)
 
-The release contains **no data**: no certificates, branches, categories or other users.
-If the client will enter everything themselves in the website, **skip this step**.
+After step 6 CertiWatch has the default branches and categories but **no certificates**.
+If the client will enter their certificates themselves in the website, **skip this step**.
 
 - [ ] The Excel file and the documents folder are in `C:\CertiWatchSetup` (copied in step 1A)
       (e.g. `C:\CertiWatchSetup\certificates.xlsx` and `C:\CertiWatchSetup\documents`).

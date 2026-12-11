@@ -51,8 +51,8 @@ cp .env.example .env
 
 python manage.py migrate
 python manage.py create_admin       # asks for name, email and password (your first login)
-python manage.py seed_data --demo   # optional: demo branches/categories/certificates
-                                    # (without --demo it only adds the alert recipients)
+python manage.py seed_data          # default 6 branches, 10 categories, Mahmood as alert recipient
+                                    # (add --demo for demo certificates, local testing only)
 
 python manage.py runserver          # http://localhost:8000
 ```
@@ -328,7 +328,7 @@ convention. Keep this consistent for any new endpoints you add.
 - `seed_data` management command populating 6 branches (Head
   Office/Riyadh, Jeddah, Dammam, Factory Malham, Khamis Mushait,
   Madinah Munawwarah — locations are reasonable placeholders, refine as
-  needed), 7 categories and 12 certificates with realistic reference
+  needed) and 10 categories; with `--demo` also 12 certificates with realistic reference
   numbers spread across active/expiring_soon/expired states, only when
   run with `--demo`. It never creates users; use `create_admin`.
 - Login page wired to real session auth; other pages are protected by an
