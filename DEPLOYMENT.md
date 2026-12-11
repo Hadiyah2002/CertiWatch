@@ -26,7 +26,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ## 0. What you need
 
-- [ ] A remote access tool (e.g. AnyDesk or TeamViewer) **and the client's permission** to use it.
+- [ ] **AnyDesk** on your PC and on the client's PC (see step 1A) **and the client's permission** to connect.
 - [ ] Installers (download on the client PC or bring on USB):
       Python 3.11 (64-bit), Node.js 20 LTS, PostgreSQL 16 (EDB installer).
 - [ ] The **release zip** of CertiWatch (made in step 1).
@@ -101,6 +101,60 @@ You should see: `Imported N certificate(s).`, the count per status, and
 
 ---
 
+## 1A. Connect to the client PC and copy the files
+
+**Where everything goes: drive C:.** Keep CertiWatch on drive C: in these folders:
+
+| Folder | What it holds |
+|---|---|
+| `C:\CertiWatch` | The program (the release zip, unzipped) |
+| `C:\CertiWatchData` | Documents, backups, logs, status (created automatically) |
+| `C:\CertiWatchSetup` | The release zip, the client's Excel file and documents folder (first load only) |
+
+Use C: because every script, scheduled task and command in this guide uses these paths. A
+D: drive is often a recovery partition, a DVD or USB drive, or missing. (The scripts accept
+`-InstallPath` and `-DataPath` for another drive, but then every path in this guide changes
+too: avoid it.) Drive C: needs at least 20 GB free.
+
+**1A.1 Connect with AnyDesk.** AnyDesk must run on both PCs: yours and the client's.
+
+1. On your PC, download AnyDesk from [anydesk.com](https://anydesk.com) and open it.
+2. The client does the same, then reads you the number under **"Your Address"**.
+3. Type that number in **"Enter Remote Address"** at the top of your AnyDesk and click **Connect**.
+4. The client clicks **Accept**. You now see and control their screen.
+
+During the session:
+
+- **"Allow this app to make changes?"** prompts (installers, PowerShell as Administrator):
+  your view may pause or go black. The client clicks **Yes**.
+- **Keyboard language**: if the client PC types Arabic letters, switch to English with
+  **Alt + Shift** before typing commands.
+- **The restart in step 10 ends the session**: the client logs in, opens AnyDesk again,
+  reads you the number and clicks **Accept**.
+- **If AnyDesk fails** (blocked, or the free version cuts the session), use **Quick Assist**,
+  built into Windows: on your PC open Quick Assist > **Help someone**, sign in with a
+  Microsoft account, and give the client the 6-character code. The client opens Quick Assist,
+  types it under **Code from assistant** and allows access.
+
+**1A.2 Copy the files.**
+
+1. On the client PC, create the folder `C:\CertiWatchSetup`.
+2. On your PC, select `CertiWatch-release.zip`, the client's Excel file and the documents
+   folder, and press **Ctrl + C**.
+3. Click into the client's screen, open `C:\CertiWatchSetup` and press **Ctrl + V**.
+   (Or use AnyDesk's **File transfer** button in the top toolbar and drag the files across.)
+
+If copy and paste does not work, upload the zip to your Google Drive or WeTransfer and
+download it on the client PC. **Never sign in to your own GitHub account on the client PC.**
+
+Download the installers for step 3 (Python 3.11, Node.js 20 LTS, PostgreSQL 16) **directly
+in the client PC's browser** from their official websites: faster than copying them.
+
+**At the end of the session**: the client closes AnyDesk. Do not set up unattended access,
+and do not save any of your passwords on the client PC.
+
+---
+
 ## 2. Client PC: Windows settings
 
 - [ ] **Time zone**: Settings > Time & language > Date & time > **(UTC+03:00) Kuwait, Riyadh**, or:
@@ -164,7 +218,9 @@ You should see: `CREATE ROLE` and `CREATE DATABASE`.
 
 ## 5. Copy the code and create the settings file
 
-- [ ] Unzip the release zip to `C:\CertiWatch` (so that `C:\CertiWatch\backend\manage.py` exists).
+- [ ] Unzip the release zip: right-click `C:\CertiWatchSetup\CertiWatch-release.zip` > **Extract All**,
+      change the destination to `C:\CertiWatch` and click **Extract** (so that
+      `C:\CertiWatch\backend\manage.py` exists).
 
 ```powershell
 C:\CertiWatch\deploy\windows\generate-env.ps1
@@ -220,7 +276,7 @@ You should see: `Compiled successfully` and a list of pages.
 
 ## 8. Load the client's data
 
-- [ ] Copy the Excel file and the documents folder to `C:\CertiWatchSetup`
+- [ ] The Excel file and the documents folder are in `C:\CertiWatchSetup` (copied in step 1A)
       (e.g. `C:\CertiWatchSetup\certificates.xlsx` and `C:\CertiWatchSetup\documents`).
 
 Dry run first:
@@ -264,7 +320,8 @@ and `All N document file(s) are present.`
 C:\CertiWatch\deploy\windows\install-tasks.ps1
 ```
 
-Then **restart the PC**. Wait 2 minutes without logging in, then log in and check:
+Then **restart the PC**. This ends the AnyDesk session: ask the client to wait 2 minutes
+without logging in, then log in, open AnyDesk again and accept your connection. Then check:
 
 - [ ] Open http://127.0.0.1:8000/api/health. You should see `"status": "ok", "database": true, "media_writable": true`.
 - [ ] The **CertiWatch** shortcut on the desktop opens the login page (or the Dashboard if already logged in).
