@@ -28,7 +28,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 - [ ] **AnyDesk** on your PC and on the client's PC (see step 1A) **and the client's permission** to connect.
 - [ ] Installers (download on the client PC or bring on USB):
-      Python 3.11 (64-bit), Node.js 20 LTS, PostgreSQL 16 (EDB installer).
+      Python 3.11.9 (64-bit), Node.js 24 LTS, PostgreSQL 16 (EDB installer). Links are in step 3.
 - [ ] The **release zip** of CertiWatch (made in step 1).
 - [ ] The first user is **Mahmood (gm@arkichem.com)**, the main administrator. He is also the
       only default alert recipient until the client adds more people.
@@ -157,7 +157,7 @@ During the session:
 If copy and paste does not work, upload the zip to your Google Drive or WeTransfer and
 download it on the client PC. **Never sign in to your own GitHub account on the client PC.**
 
-Download the installers for step 3 (Python 3.11, Node.js 20 LTS, PostgreSQL 16) **directly
+Download the installers for step 3 (Python 3.11.9, Node.js 24 LTS, PostgreSQL 16) **directly
 in the client PC's browser** from their official websites: faster than copying them.
 
 **At the end of the session**: the client closes AnyDesk. Do not set up unattended access,
@@ -176,13 +176,18 @@ tzutil /s "Arab Standard Time"
 - [ ] **Never sleep** while it is on (scheduled tasks don't run while the PC sleeps; the screen
       may turn off). Switching the PC **off** after office hours is fine: on start-up, the
       reminders run after 3 minutes and the backup after 10 minutes. On a laptop, also set
-      **closing the lid** to "Do nothing" (Control Panel > Power Options > Choose what closing
-      the lid does).
+      **closing the lid** (Control Panel > Power Options > Choose what closing the lid does):
+      "Do nothing" when plugged in, "Sleep" on battery.
 
 ```powershell
 powercfg /change standby-timeout-ac 0
 powercfg /change hibernate-timeout-ac 0
 ```
+
+- [ ] **Turn off fast startup**: Control Panel > Power Options > Choose what the power buttons do >
+      Change settings that are currently unavailable > untick **Turn on fast startup** > Save changes.
+      With fast startup on, switching the PC off and on is not a full start, so the CertiWatch
+      tasks that run at start-up may not run. If the option isn't listed, skip this.
 
 - [ ] **Windows Update active hours**: Settings > Windows Update > Advanced options >
       Active hours, e.g. 07:00 to 23:30, so automatic restarts don't happen during work,
@@ -191,9 +196,11 @@ powercfg /change hibernate-timeout-ac 0
 
 ## 3. Install the software
 
-- [ ] **Python 3.11** (64-bit): tick **"Add python.exe to PATH"**.
-- [ ] **Node.js 20 LTS**: default options.
-- [ ] **PostgreSQL 16**: default options, port **5432**. Choose a strong password for the
+- [ ] **Python 3.11.9** (64-bit): https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe
+      (the last 3.11 version with a Windows installer). Tick **"Add python.exe to PATH"**.
+- [ ] **Node.js 24 LTS**: https://nodejs.org/dist/latest-v24.x/ , the file ending in **x64.msi**.
+      Default options. Leave "Automatically install the necessary tools" **unticked**.
+- [ ] **PostgreSQL 16** (https://www.enterprisedb.com/downloads/postgres-postgresql-downloads , Windows x86-64): default options, port **5432**. Choose a strong password for the
       `postgres` user and **write it down**. (If your own PC has a newer PostgreSQL, e.g. 18,
       and you will copy data from it, install that same version here instead: a dump can't be
       restored into an older PostgreSQL.)
@@ -205,7 +212,7 @@ py -3.11 --version
 node --version
 ```
 
-`Python 3.11.x` and `v20.x`.
+`Python 3.11.9` and `v24.x`.
 
 **PostgreSQL only on this PC**: open `C:\Program Files\PostgreSQL\16\data\postgresql.conf` in
 Notepad, set `listen_addresses = 'localhost'`, save, then:
@@ -248,8 +255,9 @@ Fill in and save:
   `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`
 - `CERTIWATCH_BACKUP_COPY_TO` = the USB drive folder, e.g. `E:\CertiWatchBackup`
 
-Leave `DJANGO_DEBUG=False`. **Save a private copy of this `.env`** (e.g. in your password
-manager): without it the backups can't be used on another PC.
+Leave `DJANGO_DEBUG=False`. Write down the database password and the email settings somewhere
+safe (e.g. your password manager). A copy of the `.env` itself is **not** needed to use the
+backups: on another PC, create a new `.env` with `generate-env.ps1` and restore the backup there.
 
 ## 6. Backend
 
@@ -389,7 +397,8 @@ cd C:\CertiWatch\backend
 - [ ] Client knows the Dashboard "Alert system" card must be green.
 - [ ] The USB drive is plugged in and `CERTIWATCH_BACKUP_COPY_TO` points to it.
 - [ ] The PC never sleeps; Windows Update active hours are set.
-- [ ] You have a private copy of `backend\.env` and the postgres password.
+- [ ] You have the `postgres` password, the `certiwatch` database password and the email settings
+      written down somewhere safe (not on the client PC).
 - [ ] `C:\CertiWatchSetup` can be deleted once the 5 spot checks match.
 
 ---
